@@ -481,8 +481,3 @@ O sistema foi desenvolvido com arquitetura modular para facilitar manutenção e
 
 - **app.py**: Controlador principal (interface Streamlit)
 
----
-
-**Documento criado em**: 2025  
-**Versão**: 3.0  
-**Autor**: Sistema SAA - ATI
