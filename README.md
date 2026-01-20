@@ -23,22 +23,6 @@ Sistema completo desenvolvido em Python para análise de perdas por clipping em 
 
 Este sistema foi desenvolvido para calcular e visualizar perdas por clipping em inversores solares. O clipping ocorre quando a irradiância solar excede a capacidade do inversor de converter toda a energia disponível, resultando em perda de geração.
 
-### Principais Características:
-
-- Método baseado em Saturação Real - Usa apenas momentos observados de saturação do inversor
-- Robustez - Resiste a variabilidade meteorológica, nuvens intermitentes e falhas de equipamento
-- Simplicidade - Algoritmo direto e observável, sem heurísticas complexas
-- Análise diária e mensal de clipping
-- Cálculos por inversor, skid e total da usina
-- Visualizações interativas com PyEcharts
-- Interface web amigável com Streamlit
-- Integração com banco de dados PostgreSQL
-- Código 100% em português BR
-
----
-
-## Funcionalidades
-
 ### Cálculos Realizados:
 
 1. **Janela de Análise**: Identificação automática do período de análise (início quando potência >= 249.205 kW, fim às 18h30)
@@ -497,18 +481,3 @@ O sistema foi desenvolvido com arquitetura modular para facilitar manutenção e
 
 - **app.py**: Controlador principal (interface Streamlit)
 
-### Boas Práticas Implementadas
-
-- Código em português BR
-- Docstrings completas em todas as funções
-- Tratamento de erros e exceções
-- Logging estruturado
-- Separação de responsabilidades
-- Código limpo e legível
-- Validação automática de dados
-
----
-
-**Documento criado em**: 2025  
-**Versão**: 3.0  
-**Autor**: Sistema SAA - ATI

@@ -706,7 +706,3 @@ A régua calculada por este método é a base para todos os cálculos de clippin
 - Arquivo de interface: `calculos/irradiancia_referencia.py`
 
 ---
-
-**Documento criado em**: 2025  
-**Versão**: 1.0  
-**Autor**: Sistema SAA - ATI
