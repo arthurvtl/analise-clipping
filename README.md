@@ -13,7 +13,9 @@ Sistema completo desenvolvido em Python para análise de perdas por clipping em 
 - [Instalação](#instalação)
 - [Configuração](#configuração)
 - [Como Executar](#como-executar)
+- [Uso como Módulo Python](#uso-como-módulo-python)
 - [Metodologia de Cálculo](#metodologia-de-cálculo)
+- [Sistema de Inserção no Banco de Dados](#sistema-de-inserção-no-banco-de-dados)
 - [Uso da Interface](#uso-da-interface)
 - [Troubleshooting](#troubleshooting)
 
@@ -44,6 +46,15 @@ Este sistema foi desenvolvido para calcular e visualizar perdas por clipping em 
 
 5. **Métricas Agregadas**: Por inversor, skid, dia e mês
 
+6. **Inserção Automática no Banco de Dados**: 
+   - Atualiza automaticamente as colunas `clipping_losses` e `poa_irradiation_clipping` nas tabelas `generation`, `generation_inverter` e `generation_skid`
+   - Executado automaticamente após o cálculo das métricas
+
+7. **Módulo de Processamento Modularizado**: 
+   - Função orquestradora independente de interface gráfica
+   - Permite integração com outros sistemas (ex: C++)
+   - Pode ser usado via linha de comando ou importado como módulo Python
+
 ### Visualizações:
 
 - Gráficos de barras comparativos
@@ -63,10 +74,13 @@ sistema_analise_clipping/
 ├── requirements.txt                          # Dependências Python
 ├── README.md                                 # Este arquivo
 ├── metodologia_regua_saturacao_clipping.md  # Documentação completa da metodologia
+├── insercao_dados_bd.md                      # Documentação do sistema de inserção no BD
 ├── database/
 │   ├── __init__.py
 │   ├── conexao.py                            # Gerenciamento de conexões SQLAlchemy
-│   └── consultas.py                          # Queries do banco de dados
+│   ├── consultas.py                          # Queries do banco de dados
+│   ├── logicas_insercoes.py                  # Lógicas de preparação de dados para BD
+│   └── insercao_dados_bd.py                  # Queries de UPDATE no banco de dados
 ├── calculos/
 │   ├── __init__.py
 │   ├── janela_analise.py                     # Identificação da janela de análise
@@ -74,9 +88,12 @@ sistema_analise_clipping/
 │   ├── irradiancia_referencia.py             # Interface para cálculo da régua
 │   ├── energia.py                            # Cálculo de energia (método dos trapézios)
 │   └── clipping.py                           # Cálculo de clipping ponto a ponto
-└── visualizacoes/
+├── visualizacoes/
+│   ├── __init__.py
+│   └── graficos.py                           # Gráficos interativos PyEcharts
+└── core/
     ├── __init__.py
-    └── graficos.py                           # Gráficos interativos PyEcharts
+    └── processamento.py                      # Módulo de processamento modularizado
 ```
 
 ---
@@ -210,6 +227,120 @@ Pressione `Ctrl + C` no terminal.
 
 ---
 
+## Uso como Módulo Python
+
+O sistema pode ser usado como módulo Python independente da interface Streamlit, permitindo integração com outros sistemas (ex: C++, APIs REST, scripts automatizados).
+
+### Função Principal: `processar_clipping()`
+
+```python
+from datetime import date
+from core.processamento import processar_clipping
+
+# Processa clipping para um período específico
+resultado = processar_clipping(
+    id_usina=5,
+    data_inicio=date(2025, 3, 1),
+    data_fim=date(2025, 3, 15),
+    salvar_bd=True  # Se True, salva automaticamente no banco
+)
+
+# Verifica se foi bem sucedido
+if resultado.sucesso:
+    # Acessa as métricas calculadas
+    metricas_totais = resultado.metricas_totais
+    metricas_por_inversor = resultado.metricas_por_inversor
+    metricas_por_skid = resultado.metricas_por_skid
+    
+    # Exemplo: calcular energia perdida total
+    energia_perdida_total = metricas_totais['energia_perdida_kwh'].sum()
+    print(f"Energia perdida total: {energia_perdida_total:.2f} kWh")
+    
+    # Verifica resultado da inserção no banco
+    if resultado.resultado_bd:
+        print(f"Registros atualizados: {resultado.resultado_bd['generation']}")
+else:
+    print(f"Erro: {resultado.erro}")
+```
+
+### Obter Resumo dos Resultados
+
+```python
+from core.processamento import processar_clipping, obter_resumo
+
+resultado = processar_clipping(id_usina=5, data_inicio=date(2025, 3, 1), data_fim=date(2025, 3, 15))
+resumo = obter_resumo(resultado)
+
+print(resumo)
+# {
+#     'sucesso': True,
+#     'periodo': {'dias_analisados': 15},
+#     'totais': {
+#         'energia_gerada_kwh': 302218.24,
+#         'energia_perdida_kwh': 23834.40,
+#         'percentual_perda': 7.89,
+#         'irradiancia_media_wm2': 770.44
+#     },
+#     'inversores': {'quantidade': 10, 'registros': 150},
+#     'banco_dados': {
+#         'registros_inverter': 150,
+#         'registros_skid': 150,
+#         'registros_generation': 15
+#     }
+# }
+```
+
+### Uso via Linha de Comando
+
+```bash
+# Navegue até o diretório do projeto
+cd sistema_analise_clipping
+
+# Execute o processamento
+python core/processamento.py <id_usina> <data_inicio> <data_fim>
+
+# Exemplo:
+python core/processamento.py 5 2025-03-01 2025-03-15
+```
+
+### Estrutura do Resultado
+
+O objeto `ResultadoProcessamento` contém:
+
+| Atributo | Tipo | Descrição |
+|----------|------|-----------|
+| `sucesso` | bool | Se o processamento foi bem sucedido |
+| `erro` | str | Mensagem de erro (se houver) |
+| `metricas_por_inversor` | DataFrame | Métricas por inversor/dia |
+| `metricas_por_skid` | DataFrame | Métricas por skid/dia |
+| `metricas_totais` | DataFrame | Métricas totais/dia |
+| `dados_janela` | DataFrame | Dados processados na janela de análise |
+| `dados_brutos` | DataFrame | Dados brutos carregados do banco |
+| `parametros_regua` | dict | Parâmetros da régua de saturação |
+| `relacao_skid` | DataFrame | Relação equipment-skid |
+| `resultado_bd` | dict | Resultado das inserções no banco |
+
+### Integração com Outros Sistemas
+
+O módulo foi projetado para facilitar integração:
+
+- **C++**: Chame o script Python via subprocess ou use Python embedding
+- **APIs REST**: Crie endpoints que chamam `processar_clipping()`
+- **Scripts Automatizados**: Use em cron jobs ou tarefas agendadas
+- **Jupyter Notebooks**: Importe e use diretamente em análises
+
+**Exemplo de integração C++ (subprocess):**
+
+```cpp
+#include <cstdlib>
+#include <string>
+
+std::string comando = "python core/processamento.py 5 2025-03-01 2025-03-15";
+int resultado = std::system(comando.c_str());
+```
+
+---
+
 ## Metodologia de Cálculo
 
 ### MÉTODO: Régua Baseada em Saturação Real
@@ -314,16 +445,69 @@ Consulte: **[metodologia_regua_saturacao_clipping.md](metodologia_regua_saturaca
 
 ---
 
+## Sistema de Inserção no Banco de Dados
+
+O sistema atualiza automaticamente as colunas de clipping nas tabelas do banco de dados após o cálculo das métricas.
+
+### Tabelas Atualizadas
+
+| Tabela | Colunas Atualizadas | Chave de Busca |
+|--------|---------------------|----------------|
+| `generation_inverter` | `clipping_losses`, `poa_irradiation_clipping` | `(power_station_id, equipment_id, date_time)` |
+| `generation_skid` | `clipping_losses`, `poa_irradiation_clipping` | `(power_station_id, equipment_id, date_time)` |
+| `generation` | `clipping_losses`, `poa_irradiation_clipping` | `(power_station_id, date_time)` |
+
+### Valores Calculados
+
+**clipping_losses (kWh)**: Energia perdida por clipping
+- Calculada ponto a ponto usando excedente de irradiância
+- Soma de todos os pontos do dia
+
+**poa_irradiation_clipping (Wh/m²)**: Irradiação POA excedente acumulada
+- Calculada como: `irradiancia_excedente × (5/60)` para cada ponto
+- Soma de todos os pontos do dia
+
+### Funcionamento Automático
+
+Quando você clica em "Carregar Dados" no Streamlit:
+
+1. Sistema calcula todas as métricas de clipping
+2. Prepara dados para cada tabela (inversor, skid, total)
+3. Executa UPDATE nas 3 tabelas automaticamente
+4. Exibe mensagem de sucesso com quantidade de registros atualizados
+
+### Configuração do Banco de Dados
+
+**Importante**: Antes de usar, é necessário criar a constraint UNIQUE na tabela `generation_inverter`:
+
+```sql
+ALTER TABLE generation_inverter 
+ADD CONSTRAINT unique_gen_inverter_daytime 
+UNIQUE (power_station_id, equipment_id, date_time);
+```
+
+**Nota**: O sistema faz apenas UPDATE, não INSERT. Os registros devem existir previamente nas tabelas (criados por outro sistema).
+
+### Documentação Completa
+
+Para detalhes técnicos completos sobre o sistema de inserção, consulte: **[insercao_dados_bd.md](insercao_dados_bd.md)**
+
+---
+
 ## Uso da Interface
 
 ### Sidebar (Barra Lateral)
 
 1. **Seleção de Usina**: Escolha a usina a ser analisada
 2. **Seleção de Período**: Escolha o ano e mês dos dados
-3. **Tipo de Visualização**: Escolha entre análise diária ou mensal
+3. **Período de Análise**: Selecione data início e data fim
+   - Permite escolher qualquer range dentro do mês (1 dia, 15 dias, mês inteiro, etc.)
+   - O sistema automaticamente detecta se é análise de 1 dia (gráfico de barras) ou múltiplos dias (gráfico de linhas)
 4. **Filtros Adicionais**: 
    - Filtrar por inversor específico
    - Filtrar por skid específico
+5. **Carregar Dados**: Botão para processar e visualizar os dados
+   - Automaticamente salva os resultados no banco de dados após o cálculo
 
 ### Área Principal
 
@@ -428,6 +612,35 @@ Exibe visão geral dos principais indicadores:
 2. Aumente o período de análise (use mais dias)
 3. Verifique os logs para identificar o problema específico
 
+### Erro ao Salvar no Banco de Dados
+
+**Sintomas:**
+- Mensagem "Erro ao salvar no banco"
+- Erro de constraint UNIQUE ou NOT NULL
+
+**Soluções:**
+
+1. **Constraint UNIQUE não existe**:
+   ```sql
+   ALTER TABLE generation_inverter 
+   ADD CONSTRAINT unique_gen_inverter_daytime 
+   UNIQUE (power_station_id, equipment_id, date_time);
+   ```
+
+2. **Registros duplicados** (antes de criar constraint):
+   ```sql
+   DELETE FROM generation_inverter a
+   USING generation_inverter b
+   WHERE a.id < b.id
+     AND a.power_station_id = b.power_station_id
+     AND a.equipment_id = b.equipment_id
+     AND a.date_time = b.date_time;
+   ```
+
+3. **Registros não existem**: O sistema faz apenas UPDATE. Certifique-se de que os registros existem nas tabelas antes de processar.
+
+4. **Colunas não existem**: Verifique se as colunas `clipping_losses` e `poa_irradiation_clipping` existem nas 3 tabelas.
+
 ---
 
 ## Logs e Debugging
@@ -468,6 +681,8 @@ O sistema foi desenvolvido com arquitetura modular para facilitar manutenção e
 - **database/**: Camada de acesso a dados (PostgreSQL)
   - `conexao.py`: Gerenciamento de conexões SQLAlchemy
   - `consultas.py`: Queries do banco de dados
+  - `logicas_insercoes.py`: Lógicas de preparação de dados para inserção no BD
+  - `insercao_dados_bd.py`: Queries de UPDATE no banco de dados
 
 - **calculos/**: Lógica de negócio e cálculos científicos
   - `regua_saturacao.py`: Cálculo da régua baseado em saturação real
@@ -479,5 +694,18 @@ O sistema foi desenvolvido com arquitetura modular para facilitar manutenção e
 - **visualizacoes/**: Camada de apresentação (gráficos PyEcharts)
   - `graficos.py`: Funções para criação de gráficos interativos
 
+- **core/**: Módulo de processamento independente de interface
+  - `processamento.py`: Função orquestradora principal para processamento de clipping
+
 - **app.py**: Controlador principal (interface Streamlit)
+
+### Arquitetura de Processamento
+
+O sistema segue uma arquitetura em camadas:
+
+```
+Interface (Streamlit) → Core (processamento.py) → Cálculos → Database
+```
+
+A camada `core/processamento.py` pode ser usada independentemente da interface Streamlit, permitindo integração com outros sistemas.
 
