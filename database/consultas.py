@@ -43,10 +43,10 @@ def obter_lista_usinas():
 def obter_anos_meses_disponiveis(id_usina):
     """
     Lista todos os anos e meses disponíveis para uma usina específica
-    baseado nas tabelas power_{id}_{ano}_{mes} existentes.
+    consultando diretamente a tabela 'power' particionada.
     
     Args:
-        id_usina (int): ID da usina.
+        id_usina (int): ID da usina (power_station_id).
         
     Returns:
         pd.DataFrame: DataFrame com colunas 'ano' e 'mes' disponíveis.
@@ -59,76 +59,29 @@ def obter_anos_meses_disponiveis(id_usina):
         
         # Garantir que id_usina seja um inteiro
         id_usina = int(id_usina)
-        pattern = f"power_{id_usina}_%"
         
-        logger.info(f"Buscando tabelas com padrão: {pattern} para usina {id_usina}")
+        logger.info(f"Buscando períodos disponíveis na tabela 'power' para usina {id_usina}")
         
-        # Query para buscar todas as tabelas que correspondem ao padrão power_{id}_
-        # Usando information_schema como alternativa mais confiável
+        # Query para buscar anos e meses únicos diretamente da tabela power
+        # Filtra por power_station_id e extrai ano/mês do campo date_time
         query = text("""
-            SELECT table_name 
-            FROM information_schema.tables 
-            WHERE table_schema = 'public' 
-            AND table_name LIKE :pattern
-            ORDER BY table_name
+            SELECT DISTINCT
+                EXTRACT(YEAR FROM date_time)::INTEGER as ano,
+                EXTRACT(MONTH FROM date_time)::INTEGER as mes
+            FROM power
+            WHERE power_station_id = :id_usina
+            ORDER BY ano DESC, mes DESC
         """)
         
         with engine.connect() as conexao:
-            resultado = conexao.execute(query, {"pattern": pattern})
-            # No SQLAlchemy 2.0, precisamos usar fetchall() ou iterar corretamente
-            rows = resultado.fetchall()
-            tabelas = [row[0] for row in rows]
-            
-            # Se não encontrou nada, tentar com pg_tables como fallback
-            if not tabelas:
-                logger.info(f"Nenhuma tabela encontrada com information_schema, tentando pg_tables...")
-                query_fallback = text("""
-                    SELECT tablename 
-                    FROM pg_tables 
-                    WHERE schemaname = 'public' 
-                    AND tablename LIKE :pattern
-                    ORDER BY tablename
-                """)
-                resultado_fallback = conexao.execute(query_fallback, {"pattern": pattern})
-                rows_fallback = resultado_fallback.fetchall()
-                tabelas = [row[0] for row in rows_fallback]
-        
-        logger.info(f"Tabelas encontradas para usina {id_usina}: {tabelas if tabelas else 'Nenhuma'}")
-        
-        # Extrair ano e mês dos nomes das tabelas
-        # Formato esperado: power_{id}_{ano}_{mes}
-        # Exemplos: power_5_2025_05, power_1_2024_1, power_10_2023_12
-        anos_meses = []
-        for tabela in tabelas:
-            partes = tabela.split('_')
-            # Verificar se tem pelo menos 4 partes: power, id, ano, mes
-            if len(partes) >= 4:
-                try:
-                    # Verificar se começa com 'power' e se o ID corresponde
-                    if partes[0].lower() == 'power' and partes[1] == str(id_usina):
-                        # Converter ano e mês (mes pode ter zero à esquerda, ex: "05")
-                        ano = int(partes[2])
-                        mes = int(partes[3])  # int("05") = 5, funciona corretamente
-                        
-                        # Validar que o ano é razoável (entre 2000 e 2100)
-                        # e o mês está entre 1 e 12
-                        if 2000 <= ano <= 2100 and 1 <= mes <= 12:
-                            anos_meses.append({"ano": ano, "mes": mes, "tabela": tabela})
-                            logger.info(f"Período válido encontrado: {ano}/{mes:02d} (tabela: {tabela})")
-                        else:
-                            logger.warning(f"Ano ou mês inválido na tabela {tabela}: ano={ano}, mes={mes}")
-                    else:
-                        logger.info(f"Tabela {tabela} não corresponde ao padrão esperado para usina {id_usina} (partes: {partes})")
-                except (ValueError, IndexError) as e:
-                    logger.debug(f"Erro ao processar tabela {tabela}: {e} (partes: {partes})")
-                    continue
-            else:
-                logger.debug(f"Tabela {tabela} não tem formato esperado (menos de 4 partes ao dividir por '_')")
-        
-        df_disponiveis = pd.DataFrame(anos_meses)
+            df_disponiveis = pd.read_sql(
+                query, 
+                conexao,
+                params={"id_usina": id_usina}
+            )
         
         if df_disponiveis.empty:
-            logger.warning(f"Nenhum período encontrado para usina {id_usina}. Tabelas encontradas: {tabelas}")
+            logger.warning(f"Nenhum período encontrado para usina {id_usina} na tabela 'power'.")
         else:
             logger.info(f"Períodos disponíveis para usina {id_usina}: {len(df_disponiveis)} períodos encontrados.")
         
@@ -138,25 +91,30 @@ def obter_anos_meses_disponiveis(id_usina):
         raise
 
 
-def obter_dados_potencia(id_usina, ano, mes):
+def obter_dados_potencia(id_usina, ano, mes, data_inicio=None, data_fim=None):
     """
     Carrega os dados de potência, irradiância e demais informações
-    da tabela power_{id_usina}_{ano}_{mes}.
+    da tabela 'power' particionada, filtrando por usina, ano, mês e range de datas.
     
     Args:
-        id_usina (int): ID da usina.
+        id_usina (int): ID da usina (power_station_id).
         ano (int): Ano dos dados (ex: 2025).
         mes (int): Mês dos dados (1-12).
+        data_inicio (date, optional): Data inicial do range. Se None, usa dia 1 do mês.
+        data_fim (date, optional): Data final do range. Se None, usa último dia do mês.
         
     Returns:
-        pd.DataFrame: DataFrame com todos os dados da tabela, incluindo:
+        pd.DataFrame: DataFrame com todos os dados filtrados, incluindo:
                      - id, equipment_id, date_time, active_power, reactive_power,
                        irradiance, power_station_id, power_per_unit, availability
         
     Raises:
-        Exception: Se houver erro na consulta ou se a tabela não existir.
+        Exception: Se houver erro na consulta ao banco de dados.
     """
     try:
+        from datetime import date
+        import calendar
+        
         # Garantir que todos os parâmetros sejam inteiros
         id_usina = int(id_usina)
         ano = int(ano)
@@ -168,17 +126,19 @@ def obter_dados_potencia(id_usina, ano, mes):
         if not (1 <= mes <= 12):
             raise ValueError(f"Mês inválido: {mes}. Deve estar entre 1 e 12.")
         
-        # Construir nome da tabela no formato correto: power_5_2025_05
-        # O mês deve ter zero à esquerda quando necessário (05, não 5)
-        nome_tabela = f"power_{id_usina}_{ano}_{mes:02d}"
+        # Se não fornecer datas, usa o mês inteiro
+        if data_inicio is None:
+            data_inicio = date(ano, mes, 1)
+        if data_fim is None:
+            ultimo_dia = calendar.monthrange(ano, mes)[1]
+            data_fim = date(ano, mes, ultimo_dia)
         
-        logger.info(f"Carregando dados da tabela: {nome_tabela}")
+        logger.info(f"Carregando dados da tabela 'power' para usina {id_usina}, período {data_inicio} a {data_fim}")
         
         engine = criar_engine()
         
-        # Usar text() para a query e validar o nome da tabela
-        # Nota: Não podemos usar parâmetros para nome de tabela, mas validamos o formato
-        query = text(f"""
+        # Query com filtro de range de datas
+        query_base = """
             SELECT 
                 id,
                 equipment_id,
@@ -189,22 +149,36 @@ def obter_dados_potencia(id_usina, ano, mes):
                 power_station_id,
                 COALESCE(power_per_unit, 0) as power_per_unit,
                 COALESCE(availability, 1) as availability
-            FROM {nome_tabela}
+            FROM power
+            WHERE power_station_id = :id_usina
+            AND DATE(date_time) >= :data_inicio
+            AND DATE(date_time) <= :data_fim
             ORDER BY equipment_id, date_time
-        """)
+        """
         
-        # Executar query usando connection para melhor controle
+        query = text(query_base)
+        
+        # Parâmetros da query
+        params = {
+            "id_usina": id_usina, 
+            "data_inicio": data_inicio,
+            "data_fim": data_fim
+        }
+        
+        # Executar query usando connection com parâmetros
         with engine.connect() as conexao:
-            df_dados = pd.read_sql(query, conexao)
+            df_dados = pd.read_sql(query, conexao, params=params)
         
         # Converter date_time para datetime se não estiver
         if not df_dados.empty and 'date_time' in df_dados.columns:
             df_dados['date_time'] = pd.to_datetime(df_dados['date_time'])
         
-        logger.info(f"Dados carregados da tabela {nome_tabela}: {len(df_dados)} registros.")
+        periodo_str = f"{data_inicio} a {data_fim}"
+        logger.info(f"Dados carregados da tabela 'power': {len(df_dados)} registros para usina {id_usina}, {periodo_str}.")
         return df_dados
     except Exception as e:
-        logger.error(f"Erro ao obter dados de potência da tabela power_{id_usina}_{ano}_{mes:02d}: {e}", exc_info=True)
+        periodo_str = f"{data_inicio} a {data_fim}" if data_inicio and data_fim else "período não definido"
+        logger.error(f"Erro ao obter dados de potência para usina {id_usina}, {periodo_str}: {e}", exc_info=True)
         raise
 
 
@@ -321,18 +295,20 @@ def obter_nome_usina(id_usina):
         raise
 
 
-def obter_dados_generation(id_usina, ano, mes):
+def obter_dados_generation(id_usina, ano, mes, data_inicio=None, data_fim=None):
     """
-    Busca dados da tabela generation para uma usina específica no mês/ano indicado.
+    Busca dados da tabela generation para uma usina específica no período indicado.
     
     A função busca registros onde:
     - power_station_id corresponde ao id_usina
-    - O ano e mês do date_time correspondem ao ano e mês fornecidos
+    - O range de datas corresponde ao período fornecido
     
     Args:
         id_usina (int): ID da usina (power_station_id).
         ano (int): Ano dos dados (ex: 2025).
         mes (int): Mês dos dados (1-12).
+        data_inicio (date, optional): Data inicial do range. Se None, usa dia 1 do mês.
+        data_fim (date, optional): Data final do range. Se None, usa último dia do mês.
         
     Returns:
         pd.DataFrame: DataFrame com colunas:
@@ -344,6 +320,9 @@ def obter_dados_generation(id_usina, ano, mes):
         Exception: Se houver erro na consulta ao banco de dados.
     """
     try:
+        from datetime import date
+        import calendar
+        
         # Garantir que todos os parâmetros sejam inteiros
         id_usina = int(id_usina)
         ano = int(ano)
@@ -355,29 +334,41 @@ def obter_dados_generation(id_usina, ano, mes):
         if not (1 <= mes <= 12):
             raise ValueError(f"Mês inválido: {mes}. Deve estar entre 1 e 12.")
         
-        logger.info(f"Buscando dados da tabela generation para usina {id_usina}, {ano}/{mes:02d}")
+        # Se não fornecer datas, usa o mês inteiro
+        if data_inicio is None:
+            data_inicio = date(ano, mes, 1)
+        if data_fim is None:
+            ultimo_dia = calendar.monthrange(ano, mes)[1]
+            data_fim = date(ano, mes, ultimo_dia)
+        
+        logger.info(f"Buscando dados da tabela generation para usina {id_usina}, período {data_inicio} a {data_fim}")
         
         engine = criar_engine()
         
-        # Query para buscar dados da generation filtrando por power_station_id e ano/mês
-        query = text("""
+        # Query com filtro de range de datas
+        query_base = """
             SELECT 
                 date_time,
                 COALESCE(generated_energy, 0) as generated_energy,
                 power_station_id
             FROM generation
             WHERE power_station_id = :id_usina
-            AND EXTRACT(YEAR FROM date_time) = :ano
-            AND EXTRACT(MONTH FROM date_time) = :mes
+            AND DATE(date_time) >= :data_inicio
+            AND DATE(date_time) <= :data_fim
             ORDER BY date_time
-        """)
+        """
+        
+        query = text(query_base)
+        
+        # Parâmetros da query
+        params = {
+            "id_usina": id_usina, 
+            "data_inicio": data_inicio,
+            "data_fim": data_fim
+        }
         
         with engine.connect() as conexao:
-            df_generation = pd.read_sql(
-                query, 
-                conexao,
-                params={"id_usina": id_usina, "ano": ano, "mes": mes}
-            )
+            df_generation = pd.read_sql(query, conexao, params=params)
         
         # Converter date_time para datetime se não estiver
         if not df_generation.empty and 'date_time' in df_generation.columns:
@@ -385,26 +376,30 @@ def obter_dados_generation(id_usina, ano, mes):
             # Criar coluna 'data' (apenas data, sem hora) para facilitar agregação diária
             df_generation['data'] = df_generation['date_time'].dt.date
         
-        logger.info(f"Dados da generation carregados: {len(df_generation)} registros para usina {id_usina}, {ano}/{mes:02d}")
+        periodo_str = f"{data_inicio} a {data_fim}"
+        logger.info(f"Dados da generation carregados: {len(df_generation)} registros para usina {id_usina}, {periodo_str}")
         return df_generation
     except Exception as e:
-        logger.error(f"Erro ao obter dados da generation para usina {id_usina}, {ano}/{mes:02d}: {e}", exc_info=True)
+        periodo_str = f"{data_inicio} a {data_fim}" if data_inicio and data_fim else "período não definido"
+        logger.error(f"Erro ao obter dados da generation para usina {id_usina}, {periodo_str}: {e}", exc_info=True)
         raise
 
 
-def obter_irradiancia_diaria(id_usina, ano, mes):
+def obter_irradiancia_diaria(id_usina, ano, mes, data_inicio=None, data_fim=None):
     """
-    Busca irradiância diária da tabela generation para uma usina específica no mês/ano indicado.
+    Busca irradiância diária da tabela generation para uma usina específica no período indicado.
     
     A função busca registros onde:
     - power_station_id corresponde ao id_usina
-    - O ano e mês do date_time correspondem ao ano e mês fornecidos
+    - O range de datas corresponde ao período fornecido
     - Agrupa por dia e soma os valores de irradiância
     
     Args:
         id_usina (int): ID da usina (power_station_id).
         ano (int): Ano dos dados (ex: 2025).
         mes (int): Mês dos dados (1-12).
+        data_inicio (date, optional): Data inicial do range. Se None, usa dia 1 do mês.
+        data_fim (date, optional): Data final do range. Se None, usa último dia do mês.
         
     Returns:
         pd.DataFrame: DataFrame com colunas:
@@ -415,6 +410,9 @@ def obter_irradiancia_diaria(id_usina, ano, mes):
         Exception: Se houver erro na consulta ao banco de dados.
     """
     try:
+        from datetime import date
+        import calendar
+        
         # Garantir que todos os parâmetros sejam inteiros
         id_usina = int(id_usina)
         ano = int(ano)
@@ -426,36 +424,50 @@ def obter_irradiancia_diaria(id_usina, ano, mes):
         if not (1 <= mes <= 12):
             raise ValueError(f"Mês inválido: {mes}. Deve estar entre 1 e 12.")
         
-        logger.info(f"Buscando irradiância diária da tabela generation para usina {id_usina}, {ano}/{mes:02d}")
+        # Se não fornecer datas, usa o mês inteiro
+        if data_inicio is None:
+            data_inicio = date(ano, mes, 1)
+        if data_fim is None:
+            ultimo_dia = calendar.monthrange(ano, mes)[1]
+            data_fim = date(ano, mes, ultimo_dia)
+        
+        logger.info(f"Buscando irradiância diária da tabela generation para usina {id_usina}, período {data_inicio} a {data_fim}")
         
         engine = criar_engine()
         
-        # Query para buscar irradiância agrupada por dia
-        query = text("""
+        # Query com filtro de range de datas
+        query_base = """
             SELECT 
                 DATE(date_time) as data,
                 COALESCE(SUM(irradiance), 0) as irradiancia_total
             FROM generation
             WHERE power_station_id = :id_usina
-            AND EXTRACT(YEAR FROM date_time) = :ano
-            AND EXTRACT(MONTH FROM date_time) = :mes
-            GROUP BY DATE(date_time)
+            AND DATE(date_time) >= :data_inicio
+            AND DATE(date_time) <= :data_fim
+            GROUP BY DATE(date_time) 
             ORDER BY data
-        """)
+        """
+        
+        query = text(query_base)
+        
+        # Parâmetros da query
+        params = {
+            "id_usina": id_usina, 
+            "data_inicio": data_inicio,
+            "data_fim": data_fim
+        }
         
         with engine.connect() as conexao:
-            df_irradiancia = pd.read_sql(
-                query, 
-                conexao,
-                params={"id_usina": id_usina, "ano": ano, "mes": mes}
-            )
+            df_irradiancia = pd.read_sql(query, conexao, params=params)
         
         # Converter data para date se necessário
         if not df_irradiancia.empty and 'data' in df_irradiancia.columns:
             df_irradiancia['data'] = pd.to_datetime(df_irradiancia['data']).dt.date
         
-        logger.info(f"Irradiância diária carregada: {len(df_irradiancia)} dias para usina {id_usina}, {ano}/{mes:02d}")
+        periodo_str = f"{data_inicio} a {data_fim}"
+        logger.info(f"Irradiância diária carregada: {len(df_irradiancia)} dias para usina {id_usina}, {periodo_str}")
         return df_irradiancia
     except Exception as e:
-        logger.error(f"Erro ao obter irradiância diária para usina {id_usina}, {ano}/{mes:02d}: {e}", exc_info=True)
+        periodo_str = f"{data_inicio} a {data_fim}" if data_inicio and data_fim else "período não definido"
+        logger.error(f"Erro ao obter irradiância diária para usina {id_usina}, {periodo_str}: {e}", exc_info=True)
         raise

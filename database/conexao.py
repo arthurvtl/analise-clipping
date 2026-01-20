@@ -1,7 +1,7 @@
-
 """
-Módulo para gerenciamento de conexões com o banco de dados PostgreSQL.
-Utiliza SQLAlchemy para criar e gerenciar o engine de conexão.
+Módulo para Gerenciamento de Conexões com o Banco de Dados
+==========================================================
+Configura e gerencia conexões PostgreSQL usando SQLAlchemy com pool de conexões.
 """
 
 import logging
@@ -10,20 +10,21 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
 from config import DATABASE_URL, LOG_LEVEL, LOG_FORMAT
 
-# Configurar logging
 logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
 logger = logging.getLogger(__name__)
 
 
 def criar_engine():
     """
-    Cria e retorna o engine SQLAlchemy para conexão com o banco de dados.
+    Cria o engine SQLAlchemy com pool de conexões otimizado.
+    
+    Configurações do pool:
+    - pool_size=10: mantém até 10 conexões abertas
+    - max_overflow=20: permite até 20 conexões extras em picos
+    - pool_pre_ping=True: verifica conexão antes de usar (evita erros de timeout)
     
     Returns:
-        Engine: Engine SQLAlchemy configurado com pool de conexões.
-        
-    Raises:
-        Exception: Se houver erro na criação do engine.
+        Engine: Engine SQLAlchemy configurado
     """
     try:
         engine = create_engine(
@@ -31,50 +32,49 @@ def criar_engine():
             poolclass=QueuePool,
             pool_size=10,
             max_overflow=20,
-            pool_pre_ping=True,  # Verifica se a conexão está ativa antes de usar
-            echo=False  # Não mostrar SQL queries no log (mudar para True para debug)
+            pool_pre_ping=True,  # Testa conexão antes de usar
+            echo=False  # True para debug: mostra SQL executado
         )
-        logger.info("Engine de banco de dados criado com sucesso.")
+        logger.info("Engine de banco de dados criado.")
         return engine
     except Exception as e:
-        logger.error(f"Erro ao criar engine do banco de dados: {e}")
+        logger.error(f"Erro ao criar engine: {e}")
         raise
 
 
 def obter_sessao():
     """
-    Cria e retorna uma sessão do SQLAlchemy.
+    Cria uma sessão do SQLAlchemy para transações.
+    
+    IMPORTANTE: Sempre fechar a sessão após uso com session.close()
     
     Returns:
-        Session: Sessão configurada do SQLAlchemy.
-        
-    Note:
-        Lembre-se de fechar a sessão após o uso com session.close()
+        Session: Sessão configurada
     """
     try:
         engine = criar_engine()
         Session = sessionmaker(bind=engine)
         sessao = Session()
-        logger.debug("Sessão de banco de dados criada.")
+        logger.debug("Sessão de banco criada.")
         return sessao
     except Exception as e:
-        logger.error(f"Erro ao criar sessão do banco de dados: {e}")
+        logger.error(f"Erro ao criar sessão: {e}")
         raise
 
 
 def testar_conexao():
     """
-    Testa a conexão com o banco de dados.
+    Testa se a conexão com o banco está funcionando.
     
     Returns:
-        bool: True se a conexão foi bem-sucedida, False caso contrário.
+        bool: True se conectou com sucesso
     """
     try:
         engine = criar_engine()
         with engine.connect() as conexao:
-            resultado = conexao.execute(text("SELECT 1"))
-            logger.info("Teste de conexão com banco de dados: SUCESSO")
+            conexao.execute(text("SELECT 1"))
+            logger.info("Teste de conexão: SUCESSO")
             return True
     except Exception as e:
-        logger.error(f"Teste de conexão com banco de dados: FALHOU - {e}")
+        logger.error(f"Teste de conexão: FALHOU - {e}")
         return False

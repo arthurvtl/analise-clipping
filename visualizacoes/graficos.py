@@ -1,6 +1,14 @@
 """
-Módulo para criação de gráficos interativos utilizando PyEcharts.
-Gera visualizações para análise de clipping em inversores solares.
+Módulo para Criação de Gráficos Interativos
+============================================
+Gera visualizações usando PyEcharts para análise de clipping em inversores solares.
+
+CORES UTILIZADAS:
+- Azul (#1f77b4): Energia gerada, potência ativa
+- Ciano (#00FFFF): Energia perdida (destaque para perdas)
+- Vermelho (#CC0000): Energia ideal
+- Laranja (#ff7f0e): Irradiância
+- Amarelo (#FFD700): Energia do banco de dados (linha pontilhada)
 """
 
 import logging
@@ -8,39 +16,35 @@ import pandas as pd
 from pyecharts import options as opts
 from pyecharts.charts import Line, Bar, Pie, Grid
 from pyecharts.globals import ThemeType
-from config import CORES_GRAFICOS, LOG_LEVEL, LOG_FORMAT
+from config import LOG_LEVEL, LOG_FORMAT
 
-# Configurar logging
+# Paleta de cores do sistema
+CORES = {
+    "potencia_ativa": "#1f77b4",   # Azul
+    "irradiancia": "#ff7f0e",      # Laranja
+    "energia_gerada": "#1f77b4",   # Azul
+    "energia_perdida": "#00FFFF",  # Ciano (destaque)
+}
+
 logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
 logger = logging.getLogger(__name__)
 
 
-def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo do Tempo"):
+def criar_grafico_serie_temporal(dataframe_medicoes, titulo="Potência e Irradiância ao Longo do Tempo"):
     """
-    Cria um gráfico de linha mostrando potência ativa e irradiância ao longo do tempo.
-    
-    Args:
-        df (pd.DataFrame): DataFrame com colunas:
-                          - date_time: timestamp
-                          - active_power: potência ativa em kW
-                          - irradiance: irradiância em W/m²
-        titulo (str): Título do gráfico
-        
-    Returns:
-        pyecharts.charts.Line: Gráfico de linha interativo
+    Cria gráfico de linha com potência e irradiância ao longo do tempo.
+    Usa dois eixos Y: esquerdo para potência, direito para irradiância.
     """
     try:
-        if df.empty:
-            logger.warning("DataFrame vazio recebido para gráfico de série temporal.")
+        if dataframe_medicoes.empty:
+            logger.warning("DataFrame vazio para gráfico de série temporal.")
             return None
         
-        # Preparar dados
-        df = df.sort_values('date_time')
-        timestamps = df['date_time'].dt.strftime('%Y-%m-%d %H:%M').tolist()
-        potencias = df['active_power'].tolist()
-        irradiancias = df['irradiance'].tolist()
+        dados = dataframe_medicoes.sort_values('date_time')
+        timestamps = dados['date_time'].dt.strftime('%Y-%m-%d %H:%M').tolist()
+        potencias = dados['active_power'].tolist()
+        irradiancias = dados['irradiance'].tolist()
         
-        # Criar gráfico
         grafico = (
             Line(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
             .add_xaxis(xaxis_data=timestamps)
@@ -48,7 +52,7 @@ def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo d
                 series_name="Potência Ativa (kW)",
                 y_axis=potencias,
                 is_smooth=True,
-                color=CORES_GRAFICOS['potencia_ativa'],
+                color=CORES['potencia_ativa'],
                 yaxis_index=0,
                 label_opts=opts.LabelOpts(is_show=False)
             )
@@ -56,7 +60,7 @@ def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo d
                 series_name="Irradiância (W/m²)",
                 y_axis=irradiancias,
                 is_smooth=True,
-                color=CORES_GRAFICOS['irradiancia'],
+                color=CORES['irradiancia'],
                 yaxis_index=1,
                 label_opts=opts.LabelOpts(is_show=False)
             )
@@ -76,10 +80,7 @@ def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo d
                     name="Data/Hora",
                     axislabel_opts=opts.LabelOpts(rotate=45)
                 ),
-                yaxis_opts=opts.AxisOpts(
-                    name="Potência (kW)",
-                    type_="value"
-                ),
+                yaxis_opts=opts.AxisOpts(name="Potência (kW)", type_="value"),
                 datazoom_opts=[
                     opts.DataZoomOpts(range_start=0, range_end=100),
                     opts.DataZoomOpts(type_="inside", range_start=0, range_end=100)
@@ -87,7 +88,7 @@ def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo d
             )
         )
         
-        logger.debug(f"Gráfico de série temporal criado: {titulo}")
+        logger.debug(f"Gráfico série temporal criado: {titulo}")
         return grafico
     
     except Exception as e:
@@ -95,290 +96,225 @@ def criar_grafico_serie_temporal(df, titulo="Potência e Irradiância ao Longo d
         raise
 
 
-def criar_grafico_barras_energia(df, titulo="Energia Gerada vs Energia Perdida", df_generation=None, df_irradiancia=None):
+def _normalizar_data(valor):
+    """Converte diferentes formatos de data para date object."""
+    if isinstance(valor, pd.Timestamp):
+        return valor.date()
+    elif isinstance(valor, str):
+        return pd.to_datetime(valor).date()
+    elif hasattr(valor, 'date'):
+        return valor.date()
+    return valor
+
+
+def criar_grafico_barras_energia(dataframe_metricas, titulo="Energia Gerada vs Energia Perdida", 
+                                  df_generation=None, df_irradiancia=None):
     """
-    Cria um gráfico de linhas com dois eixos Y:
-    - Linha sólida azul para energia gerada (eixo Y esquerdo)
-    - Linha sólida para energia perdida (eixo Y esquerdo)
-    - Linha pontilhada vermelha para energia gerada do BD (eixo Y esquerdo) - opcional
-    - Barras para irradiância total diária (eixo Y direito) - opcional
+    Cria gráfico de linhas com energia gerada, perdida e ideal.
     
-    Args:
-        df (pd.DataFrame): DataFrame com colunas:
-                          - data (ou equipment_id, skid_name): identificador
-                          - energia_gerada_kwh: energia gerada em kWh
-                          - energia_perdida_kwh: energia perdida em kWh
-        titulo (str): Título do gráfico
-        df_generation (pd.DataFrame, optional): DataFrame com dados da tabela generation:
-                          - data: data (datetime.date ou datetime)
-                          - generated_energy: energia gerada em kWh
-        df_irradiancia (pd.DataFrame, optional): DataFrame com dados de irradiância diária:
-                          - data: data (datetime.date ou datetime)
-                          - irradiancia_total: soma da irradiância do dia em W/m²
-        
-    Returns:
-        pyecharts.charts.Line: Gráfico de linhas com dois eixos Y e barras de irradiância
+    Elementos:
+    - Linha azul sólida: Energia Gerada (eixo Y esquerdo)
+    - Linha ciano sólida: Energia Perdida (eixo Y esquerdo)
+    - Linha vermelha sólida: Energia Ideal = Gerada + Perdida
+    - Linha amarela pontilhada: Energia do BD (opcional)
+    - Barras transparentes: Irradiância (eixo Y direito, opcional)
     """
     try:
-        if df.empty:
-            logger.warning("DataFrame vazio recebido para gráfico de barras de energia.")
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para gráfico de energia.")
             return None
         
-        # Determinar coluna de identificação
-        if 'data' in df.columns:
-            df = df.copy()
-            # Converter para datetime se necessário para ordenação correta
-            if not pd.api.types.is_datetime64_any_dtype(df['data']):
-                df['data'] = pd.to_datetime(df['data'])
-            df = df.sort_values('data')
-            df['label'] = df['data'].dt.strftime('%Y-%m-%d')
-        elif 'inversor_numero' in df.columns:
-            # Usar número do inversor extraído do nome
-            df = df.copy()
-            df['label'] = 'Inv ' + df['inversor_numero'].astype(str)
-            df = df.sort_values('inversor_numero')
-        elif 'equipment_id' in df.columns:
-            df = df.copy()
-            df['label'] = 'Inv ' + df['equipment_id'].astype(str)
-            df = df.sort_values('equipment_id')
-        elif 'skid_name' in df.columns:
-            df = df.copy()
-            df['label'] = df['skid_name'].astype(str)
-            df = df.sort_values('skid_name')
+        dados = dataframe_metricas.copy()
+        
+        # Determina coluna de identificação e ordena
+        if 'data' in dados.columns:
+            if not pd.api.types.is_datetime64_any_dtype(dados['data']):
+                dados['data'] = pd.to_datetime(dados['data'])
+            dados = dados.sort_values('data')
+            dados['label'] = dados['data'].dt.strftime('%Y-%m-%d')
+        elif 'inversor_numero' in dados.columns:
+            dados['label'] = 'Inv ' + dados['inversor_numero'].astype(str)
+            dados = dados.sort_values('inversor_numero')
+        elif 'equipment_id' in dados.columns:
+            dados['label'] = 'Inv ' + dados['equipment_id'].astype(str)
+            dados = dados.sort_values('equipment_id')
+        elif 'skid_name' in dados.columns:
+            dados['label'] = dados['skid_name'].astype(str)
+            dados = dados.sort_values('skid_name')
         else:
-            df = df.copy()
-            df['label'] = df.index.astype(str)
-            df = df.sort_values('label')
+            dados['label'] = dados.index.astype(str)
         
-        # Preparar dados
-        labels = df['label'].tolist()
-        energia_gerada = df['energia_gerada_kwh'].tolist()
-        energia_perdida = df['energia_perdida_kwh'].tolist()
+        # Prepara dados para o gráfico
+        labels = dados['label'].tolist()
+        energia_gerada = dados['energia_gerada_kwh'].tolist()
+        energia_perdida = dados['energia_perdida_kwh'].tolist()
+        energia_ideal = [g + p for g, p in zip(energia_gerada, energia_perdida)]
         
-        # Preparar dados da generation se fornecidos
-        energia_gerada_bd = []
-        if df_generation is not None and not df_generation.empty and 'data' in df.columns:
-            # Garantir que df_generation tenha coluna 'data'
+        # Mapeia energia do BD se fornecido
+        energia_gerada_bd = [0] * len(labels)
+        if df_generation is not None and not df_generation.empty and 'data' in dados.columns:
             df_gen = df_generation.copy()
             if 'data' not in df_gen.columns and 'date_time' in df_gen.columns:
                 df_gen['data'] = pd.to_datetime(df_gen['date_time']).dt.date
             
-            # Criar dicionário de mapeamento data -> generated_energy
             if 'data' in df_gen.columns:
-                # Normalizar datas para comparação (garantir que sejam date objects)
-                def normalizar_data(val):
-                    if isinstance(val, pd.Timestamp):
-                        return val.date()
-                    elif isinstance(val, str):
-                        return pd.to_datetime(val).date()
-                    elif hasattr(val, 'date'):
-                        return val.date()
-                    return val
+                df_gen['data_norm'] = df_gen['data'].apply(_normalizar_data)
+                df_gen_agrup = df_gen.groupby('data_norm')['generated_energy'].sum().reset_index()
+                mapa_gen = dict(zip(df_gen_agrup['data_norm'], df_gen_agrup['generated_energy']))
                 
-                df_gen['data_normalizada'] = df_gen['data'].apply(normalizar_data)
-                
-                # Agrupar por data e somar (caso haja múltiplos registros por dia)
-                df_gen_agrupado = df_gen.groupby('data_normalizada')['generated_energy'].sum().reset_index()
-                dict_generation = dict(zip(
-                    df_gen_agrupado['data_normalizada'],
-                    df_gen_agrupado['generated_energy']
-                ))
-                
-                # Mapear valores para cada data do DataFrame principal
-                for data_val in df['data']:
-                    data_normalizada = normalizar_data(data_val)
-                    energia_gerada_bd.append(dict_generation.get(data_normalizada, 0))
-            else:
-                energia_gerada_bd = [0] * len(labels)
-        else:
-            energia_gerada_bd = [0] * len(labels)
+                energia_gerada_bd = [
+                    mapa_gen.get(_normalizar_data(d), 0) for d in dados['data']
+                ]
         
-        # Preparar dados de irradiância se fornecidos
-        irradiancia_valores = []
-        if df_irradiancia is not None and not df_irradiancia.empty and 'data' in df.columns:
-            # Garantir que df_irradiancia tenha coluna 'data'
+        # Mapeia irradiância se fornecida
+        irradiancia_valores = [0] * len(labels)
+        if df_irradiancia is not None and not df_irradiancia.empty and 'data' in dados.columns:
             df_irr = df_irradiancia.copy()
             if 'data' not in df_irr.columns and 'date_time' in df_irr.columns:
                 df_irr['data'] = pd.to_datetime(df_irr['date_time']).dt.date
             
-            # Criar dicionário de mapeamento data -> irradiancia_total
             if 'data' in df_irr.columns:
-                # Normalizar datas para comparação (garantir que sejam date objects)
-                def normalizar_data(val):
-                    if isinstance(val, pd.Timestamp):
-                        return val.date()
-                    elif isinstance(val, str):
-                        return pd.to_datetime(val).date()
-                    elif hasattr(val, 'date'):
-                        return val.date()
-                    return val
+                df_irr['data_norm'] = df_irr['data'].apply(_normalizar_data)
+                df_irr_agrup = df_irr.groupby('data_norm')['irradiancia_total'].sum().reset_index()
+                mapa_irr = dict(zip(df_irr_agrup['data_norm'], df_irr_agrup['irradiancia_total']))
                 
-                df_irr['data_normalizada'] = df_irr['data'].apply(normalizar_data)
-                
-                # Agrupar por data e somar (caso haja múltiplos registros por dia)
-                df_irr_agrupado = df_irr.groupby('data_normalizada')['irradiancia_total'].sum().reset_index()
-                dict_irradiancia = dict(zip(
-                    df_irr_agrupado['data_normalizada'],
-                    df_irr_agrupado['irradiancia_total']
-                ))
-                
-                # Mapear valores para cada data do DataFrame principal
-                for data_val in df['data']:
-                    data_normalizada = normalizar_data(data_val)
-                    irradiancia_valores.append(dict_irradiancia.get(data_normalizada, 0))
-            else:
-                irradiancia_valores = [0] * len(labels)
-        else:
-            irradiancia_valores = [0] * len(labels)
+                irradiancia_valores = [
+                    mapa_irr.get(_normalizar_data(d), 0) for d in dados['data']
+                ]
         
-        # Criar gráfico de linhas com dois eixos Y
-        grafico_linhas = (
-            Line(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
+        # Cria gráfico de linhas principal
+        grafico = (
+            Line(init_opts=opts.InitOpts(width="100%", height="500px"))
             .add_xaxis(xaxis_data=labels)
             .add_yaxis(
                 series_name="Energia Gerada (kWh)",
                 y_axis=energia_gerada,
                 yaxis_index=0,
-                color=CORES_GRAFICOS['energia_gerada'],
                 label_opts=opts.LabelOpts(is_show=False),
-                linestyle_opts=opts.LineStyleOpts(width=3, type_="solid"),
-                symbol="circle",
-                symbol_size=8,
-                is_smooth=True
+                linestyle_opts=opts.LineStyleOpts(width=3, type_="solid", color="#1f77b4"),
+                itemstyle_opts=opts.ItemStyleOpts(color="#1f77b4"),
+                symbol="circle", symbol_size=8, is_smooth=True
             )
             .add_yaxis(
                 series_name="Energia Perdida (kWh)",
                 y_axis=energia_perdida,
-                yaxis_index=0,  # Unificado no mesmo eixo
-                color=CORES_GRAFICOS['energia_perdida'],
+                yaxis_index=0,
                 label_opts=opts.LabelOpts(is_show=False),
-                linestyle_opts=opts.LineStyleOpts(width=3, type_="solid"),
-                symbol="circle",
-                symbol_size=8,
-                is_smooth=True
+                linestyle_opts=opts.LineStyleOpts(width=3, type_="solid", color="#00FFFF"),
+                itemstyle_opts=opts.ItemStyleOpts(color="#00FFFF"),
+                symbol="circle", symbol_size=8, is_smooth=True
+            )
+            .add_yaxis(
+                series_name="Energia Ideal (kWh)",
+                y_axis=energia_ideal,
+                yaxis_index=0,
+                label_opts=opts.LabelOpts(is_show=False),
+                linestyle_opts=opts.LineStyleOpts(width=3, type_="solid", color="#CC0000"),
+                itemstyle_opts=opts.ItemStyleOpts(color="#CC0000"),
+                symbol="circle", symbol_size=8, is_smooth=True
             )
         )
         
-        # Adicionar linha pontilhada vermelha da generation se houver dados
-        if df_generation is not None and not df_generation.empty and any(energia_gerada_bd):
-            grafico_linhas = grafico_linhas.add_yaxis(
+        # Adiciona linha pontilhada do BD se houver dados
+        if df_generation is not None and any(energia_gerada_bd):
+            grafico = grafico.add_yaxis(
                 series_name="Energia Gerada (BD)",
                 y_axis=energia_gerada_bd,
                 yaxis_index=0,
-                color=CORES_GRAFICOS['energia_gerada_bd'],  # Vermelho
                 label_opts=opts.LabelOpts(is_show=False),
-                linestyle_opts=opts.LineStyleOpts(width=2, type_="dashed"),  # Pontilhada
-                symbol="circle",
-                symbol_size=6,
-                is_smooth=True
+                linestyle_opts=opts.LineStyleOpts(width=2, type_="dashed", color="#FFD700"),
+                itemstyle_opts=opts.ItemStyleOpts(color="#FFD700"),
+                symbol="circle", symbol_size=6, is_smooth=True
             )
         
-        # Estender eixo Y direito para irradiância
-        grafico_linhas = grafico_linhas.extend_axis(
+        # Configura eixos e opções globais
+        grafico = grafico.extend_axis(
             yaxis=opts.AxisOpts(
-                name="Irradiância (W/m²)",
+                name="Irradiação (W/m²)",
                 type_="value",
                 position="right",
-                max_=20000,  # Limite máximo de 20.000 W/m²
-                name_textstyle_opts=opts.TextStyleOpts(color=CORES_GRAFICOS['irradiancia'])
+                max_=20000,
+                name_textstyle_opts=opts.TextStyleOpts(color=CORES['irradiancia'])
             )
         ).set_global_opts(
             title_opts=opts.TitleOpts(title=titulo, pos_left="center"),
             tooltip_opts=opts.TooltipOpts(trigger="axis", axis_pointer_type="cross"),
             legend_opts=opts.LegendOpts(pos_top="5%"),
-            xaxis_opts=opts.AxisOpts(
-                axislabel_opts=opts.LabelOpts(rotate=45)
-            ),
+            xaxis_opts=opts.AxisOpts(axislabel_opts=opts.LabelOpts(rotate=45)),
             yaxis_opts=opts.AxisOpts(
-                name="Energia (kWh)",  # Nome genérico para ambas
+                name="Energia (kWh)",
                 type_="value",
                 name_textstyle_opts=opts.TextStyleOpts(color="#333")
             ),
             datazoom_opts=[opts.DataZoomOpts(range_start=0, range_end=100)]
         )
         
-        # Criar gráfico de barras para irradiância se houver dados
-        if df_irradiancia is not None and not df_irradiancia.empty and any(irradiancia_valores):
-            # Converter cor para RGBA com transparência
-            cor_irradiancia_transparente = CORES_GRAFICOS['irradiancia']
-            # Se a cor for hexadecimal, converter para RGBA com transparência
-            if cor_irradiancia_transparente.startswith('#'):
-                # Converter hex para RGB e adicionar transparência
-                hex_color = cor_irradiancia_transparente.lstrip('#')
-                r = int(hex_color[0:2], 16)
-                g = int(hex_color[2:4], 16)
-                b = int(hex_color[4:6], 16)
-                cor_irradiancia_transparente = f"rgba({r}, {g}, {b}, 0.3)"  # 30% de opacidade
+        # Adiciona barras de irradiância se houver dados
+        if df_irradiancia is not None and any(irradiancia_valores):
+            # Converte cor hex para rgba com transparência
+            cor_hex = CORES['irradiancia'].lstrip('#')
+            r, g, b = int(cor_hex[0:2], 16), int(cor_hex[2:4], 16), int(cor_hex[4:6], 16)
+            cor_transparente = f"rgba({r}, {g}, {b}, 0.3)"
             
             grafico_barras = (
                 Bar(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
                 .add_xaxis(xaxis_data=labels)
                 .add_yaxis(
-                    series_name="Irradiância (W/m²)",
+                    series_name="Irradiação (W/m²)",
                     y_axis=irradiancia_valores,
-                    yaxis_index=1,  # Usar eixo Y direito
-                    color=cor_irradiancia_transparente,
+                    yaxis_index=1,
+                    color=cor_transparente,
                     label_opts=opts.LabelOpts(is_show=False),
-                    itemstyle_opts=opts.ItemStyleOpts(opacity=0.3),  # 30% de opacidade
-                    bar_width="40%"  # Barras mais finas (40% da largura disponível)
+                    itemstyle_opts=opts.ItemStyleOpts(opacity=0.3),
+                    bar_width="40%"
                 )
             )
-            # Sobrepor gráfico de barras no gráfico de linhas
-            grafico_linhas = grafico_linhas.overlap(grafico_barras)
+            grafico = grafico.overlap(grafico_barras)
         
-        logger.debug(f"Gráfico de linhas de energia com dupla escala e barras de irradiância criado: {titulo}")
-        return grafico_linhas
+        logger.debug(f"Gráfico de energia criado: {titulo}")
+        return grafico
     
     except Exception as e:
-        logger.error(f"Erro ao criar gráfico de barras de energia: {e}")
+        logger.error(f"Erro ao criar gráfico de energia: {e}")
         raise
 
 
-def criar_grafico_ranking_inversores(df, top_n=10, titulo="Ranking de Inversores por Perda de Clipping"):
+def criar_grafico_ranking_inversores(dataframe_metricas, top_n=10, 
+                                      titulo="Ranking de Inversores por Perda de Clipping"):
     """
-    Cria um gráfico de barras horizontais com ranking de inversores por perda de clipping.
-    
-    Args:
-        df (pd.DataFrame): DataFrame com métricas por inversor:
-                          - equipment_id
-                          - energia_perdida_kwh
-                          - percentual_perda
-        top_n (int): Número de inversores a mostrar
-        titulo (str): Título do gráfico
-        
-    Returns:
-        pyecharts.charts.Bar: Gráfico de barras horizontais
+    Cria gráfico de barras horizontais com os inversores que mais perderam energia.
+    Ordena do maior para o menor (maiores no topo).
     """
     try:
-        if df.empty:
-            logger.warning("DataFrame vazio recebido para ranking de inversores.")
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para ranking.")
             return None
         
-        # Ordenar por energia perdida (decrescente) e pegar top N
-        df_sorted = df.sort_values('energia_perdida_kwh', ascending=False).head(top_n)
+        # Top N inversores por energia perdida
+        dados = dataframe_metricas.sort_values('energia_perdida_kwh', ascending=False).head(top_n)
         
-        # Preparar dados - usar inversor_numero se disponível, senão equipment_id
-        if 'inversor_numero' in df_sorted.columns:
-            inversores = ['Inv ' + str(inv_num) for inv_num in df_sorted['inversor_numero'].tolist()]
+        # Usa número do inversor se disponível
+        if 'inversor_numero' in dados.columns:
+            inversores = ['Inv ' + str(n) for n in dados['inversor_numero'].tolist()]
         else:
-            inversores = ['Inv ' + str(eq_id) for eq_id in df_sorted['equipment_id'].tolist()]
-        energia_perdida = df_sorted['energia_perdida_kwh'].tolist()
+            inversores = ['Inv ' + str(id) for id in dados['equipment_id'].tolist()]
         
-        # Reverter para mostrar maiores no topo
+        energia_perdida = dados['energia_perdida_kwh'].tolist()
+        
+        # Inverte para mostrar maiores no topo
         inversores.reverse()
         energia_perdida.reverse()
         
-        # Criar gráfico
         grafico = (
             Bar(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
             .add_xaxis(xaxis_data=inversores)
             .add_yaxis(
                 series_name="Energia Perdida (kWh)",
                 y_axis=energia_perdida,
-                color=CORES_GRAFICOS['energia_perdida'],
+                color=CORES['energia_perdida'],
                 label_opts=opts.LabelOpts(position="right")
             )
-            .reversal_axis()
+            .reversal_axis()  # Barras horizontais
             .set_global_opts(
                 title_opts=opts.TitleOpts(title=titulo, pos_left="center"),
                 tooltip_opts=opts.TooltipOpts(trigger="axis", axis_pointer_type="shadow"),
@@ -387,46 +323,36 @@ def criar_grafico_ranking_inversores(df, top_n=10, titulo="Ranking de Inversores
             )
         )
         
-        logger.debug(f"Gráfico de ranking de inversores criado: {titulo}")
+        logger.debug(f"Gráfico ranking criado: {titulo}")
         return grafico
     
     except Exception as e:
-        logger.error(f"Erro ao criar gráfico de ranking de inversores: {e}")
+        logger.error(f"Erro ao criar gráfico de ranking: {e}")
         raise
 
 
-def criar_grafico_comparativo_skids(df, metrica='energia_gerada_kwh', titulo="Comparação entre Skids"):
+def criar_grafico_comparativo_skids(dataframe_metricas, metrica='energia_gerada_kwh', 
+                                     titulo="Comparação entre Skids"):
     """
-    Cria um gráfico de barras comparando skids por uma métrica específica.
+    Cria gráfico de barras comparando skids por uma métrica específica.
     
     Args:
-        df (pd.DataFrame): DataFrame com métricas por skid:
-                          - skid_name
-                          - energia_gerada_kwh
-                          - energia_perdida_kwh
-        metrica (str): Métrica a ser exibida ('energia_gerada_kwh' ou 'energia_perdida_kwh')
-        titulo (str): Título do gráfico
-        
-    Returns:
-        pyecharts.charts.Bar: Gráfico de barras
+        metrica: 'energia_gerada_kwh' ou 'energia_perdida_kwh'
     """
     try:
-        if df.empty:
-            logger.warning("DataFrame vazio recebido para comparativo de skids.")
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para comparativo de skids.")
             return None
         
-        # Ordenar por métrica (decrescente)
-        df_sorted = df.sort_values(metrica, ascending=False)
+        dados = dataframe_metricas.sort_values(metrica, ascending=False)
         
-        # Preparar dados
-        skids = df_sorted['skid_name'].tolist()
-        valores = df_sorted[metrica].tolist()
+        skids = dados['skid_name'].tolist()
+        valores = dados[metrica].tolist()
         
-        # Determinar cor baseada na métrica
-        cor = CORES_GRAFICOS['energia_gerada'] if 'gerada' in metrica else CORES_GRAFICOS['energia_perdida']
+        # Cor baseada na métrica
+        cor = CORES['energia_gerada'] if 'gerada' in metrica else CORES['energia_perdida']
         nome_metrica = "Energia Gerada (kWh)" if 'gerada' in metrica else "Energia Perdida (kWh)"
         
-        # Criar gráfico
         grafico = (
             Bar(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
             .add_xaxis(xaxis_data=skids)
@@ -444,7 +370,7 @@ def criar_grafico_comparativo_skids(df, metrica='energia_gerada_kwh', titulo="Co
             )
         )
         
-        logger.debug(f"Gráfico comparativo de skids criado: {titulo}")
+        logger.debug(f"Gráfico comparativo skids criado: {titulo}")
         return grafico
     
     except Exception as e:
@@ -452,55 +378,43 @@ def criar_grafico_comparativo_skids(df, metrica='energia_gerada_kwh', titulo="Co
         raise
 
 
-def criar_grafico_pizza_percentual_perda(df, titulo="Distribuição de Perdas por Clipping"):
+def criar_grafico_pizza_percentual_perda(dataframe_metricas, titulo="Distribuição de Perdas por Clipping"):
     """
-    Cria um gráfico de pizza mostrando a distribuição de perdas entre inversores ou skids.
-    
-    Args:
-        df (pd.DataFrame): DataFrame com:
-                          - equipment_id ou skid_name: identificador
-                          - energia_perdida_kwh: energia perdida
-        titulo (str): Título do gráfico
-        
-    Returns:
-        pyecharts.charts.Pie: Gráfico de pizza
+    Cria gráfico de pizza mostrando distribuição de perdas entre inversores.
+    Mostra apenas o top 10 maiores perdedores.
     """
     try:
-        if df.empty:
-            logger.warning("DataFrame vazio recebido para gráfico de pizza.")
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para gráfico de pizza.")
             return None
         
-        # Determinar coluna de identificação
-        if 'inversor_numero' in df.columns:
-            # Usar número do inversor extraído do nome
-            df = df.copy()
-            df['label'] = 'Inv ' + df['inversor_numero'].astype(str)
-        elif 'equipment_id' in df.columns:
-            df = df.copy()
-            df['label'] = 'Inv ' + df['equipment_id'].astype(str)
-        elif 'skid_name' in df.columns:
-            df = df.copy()
-            df['label'] = df['skid_name'].astype(str)
+        dados = dataframe_metricas.copy()
+        
+        # Define label baseado na coluna disponível
+        if 'inversor_numero' in dados.columns:
+            dados['label'] = 'Inv ' + dados['inversor_numero'].astype(str)
+        elif 'equipment_id' in dados.columns:
+            dados['label'] = 'Inv ' + dados['equipment_id'].astype(str)
+        elif 'skid_name' in dados.columns:
+            dados['label'] = dados['skid_name'].astype(str)
         else:
-            logger.error("DataFrame não possui coluna de identificação adequada.")
+            logger.error("DataFrame sem coluna de identificação.")
             return None
         
-        # Pegar top 10 maiores perdedores
-        df_top = df.nlargest(10, 'energia_perdida_kwh')
+        # Top 10 maiores perdedores
+        df_top = dados.nlargest(10, 'energia_perdida_kwh')
         
-        # Preparar dados
-        dados = [
+        dados_pizza = [
             (row['label'], round(row['energia_perdida_kwh'], 2))
             for _, row in df_top.iterrows()
         ]
         
-        # Criar gráfico
         grafico = (
             Pie(init_opts=opts.InitOpts(theme=ThemeType.LIGHT, width="100%", height="500px"))
             .add(
                 series_name="Energia Perdida",
-                data_pair=dados,
-                radius=["40%", "70%"],
+                data_pair=dados_pizza,
+                radius=["40%", "70%"],  # Formato rosquinha
                 label_opts=opts.LabelOpts(formatter="{b}: {c} kWh ({d}%)")
             )
             .set_global_opts(
@@ -517,13 +431,217 @@ def criar_grafico_pizza_percentual_perda(df, titulo="Distribuição de Perdas po
         raise
 
 
+def criar_grafico_barras_inversores_dia(dataframe_metricas, titulo="Energia por Inversor"):
+    """
+    Cria gráfico de barras agrupadas por inversor para um único dia.
+    Mostra energia gerada e perdida lado a lado para cada inversor.
+    """
+    try:
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para gráfico de inversores dia único.")
+            return None
+        
+        dados = dataframe_metricas.copy()
+        
+        # Define label dos inversores
+        if 'inversor_numero' in dados.columns:
+            dados['label'] = 'Inv ' + dados['inversor_numero'].astype(str)
+            dados = dados.sort_values('inversor_numero')
+        elif 'equipment_id' in dados.columns:
+            dados['label'] = 'Inv ' + dados['equipment_id'].astype(str)
+            dados = dados.sort_values('equipment_id')
+        else:
+            dados['label'] = dados.index.astype(str)
+        
+        inversores = dados['label'].tolist()
+        energia_gerada = [round(v, 2) for v in dados['energia_gerada_kwh'].tolist()]
+        energia_perdida = [round(v, 2) for v in dados['energia_perdida_kwh'].tolist()]
+        
+        grafico = (
+            Bar(init_opts=opts.InitOpts(width="100%", height="500px"))
+            .add_xaxis(xaxis_data=inversores)
+            .add_yaxis(
+                series_name="Energia Gerada (kWh)",
+                y_axis=energia_gerada,
+                color="#1f77b4",
+                label_opts=opts.LabelOpts(is_show=False),
+                bar_width="35%"
+            )
+            .add_yaxis(
+                series_name="Energia Perdida (kWh)",
+                y_axis=energia_perdida,
+                color="#00FFFF",
+                label_opts=opts.LabelOpts(is_show=False),
+                bar_width="35%"
+            )
+            .set_global_opts(
+                title_opts=opts.TitleOpts(title=titulo, pos_left="center"),
+                tooltip_opts=opts.TooltipOpts(
+                    trigger="axis",
+                    axis_pointer_type="shadow"
+                ),
+                legend_opts=opts.LegendOpts(pos_top="5%"),
+                xaxis_opts=opts.AxisOpts(
+                    axislabel_opts=opts.LabelOpts(rotate=45, font_size=10)
+                ),
+                yaxis_opts=opts.AxisOpts(
+                    name="Energia (kWh)",
+                    type_="value"
+                ),
+                datazoom_opts=[opts.DataZoomOpts(range_start=0, range_end=100)]
+            )
+        )
+        
+        logger.debug(f"Gráfico de barras inversores dia criado: {titulo}")
+        return grafico
+    
+    except Exception as e:
+        logger.error(f"Erro ao criar gráfico de barras inversores dia: {e}")
+        raise
+
+
+def criar_grafico_barras_dia_unico(dataframe_metricas, titulo="Energia do Dia",
+                                    df_generation=None, df_irradiancia=None):
+    """
+    Cria gráfico de barras para visualização de um único dia.
+    
+    4 Barras separadas:
+    - Azul: Energia Gerada (kWh)
+    - Ciano: Energia Perdida (kWh)
+    - Amarelo: Energia BD (kWh)
+    - Laranja: Irradiação (W/m²) - eixo Y direito
+    """
+    try:
+        if dataframe_metricas.empty:
+            logger.warning("DataFrame vazio para gráfico de dia único.")
+            return None
+        
+        dados = dataframe_metricas.copy()
+        
+        # Soma totais se houver múltiplas linhas (ex: vários inversores)
+        energia_gerada = round(dados['energia_gerada_kwh'].sum(), 2)
+        energia_perdida = round(dados['energia_perdida_kwh'].sum(), 2)
+        
+        # Energia BD
+        energia_bd = 0
+        if df_generation is not None and not df_generation.empty:
+            energia_bd = round(df_generation['generated_energy'].sum(), 2)
+        
+        # Irradiação
+        irradiacao = 0
+        if df_irradiancia is not None and not df_irradiancia.empty:
+            irradiacao = round(df_irradiancia['irradiancia_total'].sum(), 2)
+        
+        # Uma única categoria vazia (as barras serão diferenciadas pela legenda)
+        categoria = [""]
+        
+        # Cria gráfico com 4 séries separadas
+        grafico = (
+            Bar(init_opts=opts.InitOpts(width="100%", height="500px"))
+            .add_xaxis(xaxis_data=categoria)
+            # Barra 1: Energia Gerada (Azul)
+            .add_yaxis(
+                series_name="Energia Gerada",
+                y_axis=[energia_gerada],
+                yaxis_index=0,
+                color="#1f77b4",
+                label_opts=opts.LabelOpts(
+                    is_show=True,
+                    position="top",
+                    font_size=12,
+                    font_weight="bold",
+                    formatter="{c} kWh"
+                ),
+                category_gap="40%"
+            )
+            # Barra 2: Energia Perdida (Ciano)
+            .add_yaxis(
+                series_name="Energia Perdida",
+                y_axis=[energia_perdida],
+                yaxis_index=0,
+                color="#00FFFF",
+                label_opts=opts.LabelOpts(
+                    is_show=True,
+                    position="top",
+                    font_size=12,
+                    font_weight="bold",
+                    formatter="{c} kWh"
+                )
+            )
+            # Barra 3: Energia BD (Amarelo)
+            .add_yaxis(
+                series_name="Energia BD",
+                y_axis=[energia_bd],
+                yaxis_index=0,
+                color="#FFD700",
+                label_opts=opts.LabelOpts(
+                    is_show=True,
+                    position="top",
+                    font_size=12,
+                    font_weight="bold",
+                    formatter="{c} kWh"
+                )
+            )
+            # Barra 4: Irradiação (Laranja) - eixo Y direito
+            .add_yaxis(
+                series_name="Irradiação",
+                y_axis=[irradiacao],
+                yaxis_index=1,
+                color="#ff7f0e",
+                label_opts=opts.LabelOpts(
+                    is_show=True,
+                    position="top",
+                    font_size=12,
+                    font_weight="bold",
+                    formatter="{c} W/m²"
+                )
+            )
+            .extend_axis(
+                yaxis=opts.AxisOpts(
+                    name="Irradiação (W/m²)",
+                    type_="value",
+                    position="right",
+                    axislabel_opts=opts.LabelOpts(formatter="{value}"),
+                    name_textstyle_opts=opts.TextStyleOpts(color="#ff7f0e", font_size=14)
+                )
+            )
+            .set_global_opts(
+                title_opts=opts.TitleOpts(title=titulo, pos_left="center", pos_top="2%"),
+                tooltip_opts=opts.TooltipOpts(
+                    trigger="item",
+                    formatter="{a}: {c}"
+                ),
+                legend_opts=opts.LegendOpts(
+                    pos_top="8%",
+                    pos_left="center",
+                    orient="horizontal"
+                ),
+                xaxis_opts=opts.AxisOpts(
+                    axislabel_opts=opts.LabelOpts(is_show=False),
+                    axistick_opts=opts.AxisTickOpts(is_show=False),
+                    axisline_opts=opts.AxisLineOpts(is_show=False)
+                ),
+                yaxis_opts=opts.AxisOpts(
+                    name="Energia (kWh)",
+                    type_="value",
+                    axislabel_opts=opts.LabelOpts(formatter="{value}"),
+                    name_textstyle_opts=opts.TextStyleOpts(color="#1f77b4", font_size=14)
+                )
+            )
+        )
+        
+        logger.debug(f"Gráfico de barras dia único criado: {titulo}")
+        return grafico
+    
+    except Exception as e:
+        logger.error(f"Erro ao criar gráfico de barras dia único: {e}")
+        raise
+
+
 def renderizar_grafico_html(grafico):
     """
     Renderiza um gráfico PyEcharts em HTML para uso no Streamlit.
     
-    Args:
-        grafico: Objeto de gráfico PyEcharts
-        
     Returns:
         str: String HTML do gráfico
     """
@@ -531,9 +649,8 @@ def renderizar_grafico_html(grafico):
         if grafico is None:
             return "<p>Nenhum dado disponível para visualização.</p>"
         
-        html = grafico.render_embed()
-        return html
+        return grafico.render_embed()
     
     except Exception as e:
-        logger.error(f"Erro ao renderizar gráfico em HTML: {e}")
+        logger.error(f"Erro ao renderizar gráfico: {e}")
         return f"<p>Erro ao renderizar gráfico: {e}</p>"

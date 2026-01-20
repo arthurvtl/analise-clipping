@@ -1,21 +1,17 @@
 """
-Módulo para cálculo da régua (irradiância de referência) baseado EXCLUSIVAMENTE em saturação real.
+Módulo para Cálculo da Régua de Saturação
+==========================================
+Identifica a irradiância de referência baseada em SATURAÇÃO REAL dos inversores.
 
-NOVO MÉTODO (Baseado em Saturação Real):
-- Identifica momentos reais em que o inversor atinge saturação (active_power >= POTENCIA_MINIMA)
-- Exige sequência de 3 pontos consecutivos em saturação para confirmar saturação real
-- Coleta irradiância nesses momentos ao longo de vários dias
-- Usa MEDIANA para calcular a régua final (robusta contra outliers)
-- Consolida por inversor e depois por skid usando mediana
+CONCEITO DE SATURAÇÃO:
+- Quando active_power >= 249.205 kW (98.5% do nominal), o inversor está saturado
+- A irradiância nesse momento é a "régua" que define o limiar de clipping
+- Exige 3 pontos consecutivos para confirmar saturação real (evita ruído)
 
-MÉTODO ANTERIOR REMOVIDO COMPLETAMENTE:
-- ❌ Regressão linear OLS
-- ❌ Percentis (P30, P70)
-- ❌ Média simples entre primeira e última irradiância
-- ❌ TOP-X%
-- ❌ LOWESS, regressão, mediana da curva
-- ❌ Cálculos baseados na curva diária
-- ❌ Qualquer cálculo que gere uma régua derivada de 1 só dia
+MÉTODO:
+1. Para cada dia, localiza o primeiro momento de saturação confirmada
+2. Coleta a irradiância desse momento
+3. Usa MEDIANA de vários dias para obter régua final (robusta contra outliers)
 """
 
 import logging
@@ -31,109 +27,78 @@ from config import (
     LOG_FORMAT
 )
 
-# Configurar logging
 logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
 logger = logging.getLogger(__name__)
 
 
-def filtrar_ruido_inicial(df):
+def filtrar_ruido_inicial(dataframe_dia):
     """
-    Filtragem inicial por ruído antes de analisar saturação.
+    Remove pontos com dados anômalos antes de analisar saturação.
     
-    Remove pontos onde:
-    - active_power < 0
-    - irradiance < 0
-    - variação de potência entre amostras fora dos limites (MIN_VARIATION, MAX_VARIATION)
-    
-    Args:
-        df (pd.DataFrame): DataFrame com colunas 'active_power' e 'irradiance'
-        
-    Returns:
-        pd.DataFrame: DataFrame filtrado
+    Critérios de remoção:
+    - Potência negativa
+    - Irradiância negativa
+    - Variação brusca entre amostras (fora do intervalo ±0.15 kW)
     """
-    df_filtrado = df.copy()
-    tamanho_inicial = len(df_filtrado)
+    dados = dataframe_dia.copy()
+    tamanho_inicial = len(dados)
     
-    # 1. Remover potências negativas
-    df_filtrado = df_filtrado[df_filtrado['active_power'] >= 0]
+    # Remove potências e irradiâncias negativas
+    dados = dados[dados['active_power'] >= 0]
+    dados = dados[dados['irradiance'] >= 0]
     
-    # 2. Remover irradiâncias negativas
-    df_filtrado = df_filtrado[df_filtrado['irradiance'] >= 0]
-    
-    # 3. Remover variações bruscas de potência
-    if len(df_filtrado) > 1:
-        df_filtrado = df_filtrado.sort_values('date_time')
-        df_filtrado['delta_potencia'] = df_filtrado['active_power'].diff()
+    # Remove variações bruscas de potência (spikes)
+    if len(dados) > 1:
+        dados = dados.sort_values('date_time')
+        dados['delta_potencia'] = dados['active_power'].diff()
         
-        # Filtrar apenas variações dentro dos limites
-        mascara_variacao_valida = (
-            (df_filtrado['delta_potencia'].isna()) |  # Manter o primeiro ponto
-            ((df_filtrado['delta_potencia'] >= MIN_VARIATION) & 
-             (df_filtrado['delta_potencia'] <= MAX_VARIATION))
+        mascara_variacao_ok = (
+            (dados['delta_potencia'].isna()) |  # Mantém primeiro ponto
+            ((dados['delta_potencia'] >= MIN_VARIATION) & 
+             (dados['delta_potencia'] <= MAX_VARIATION))
         )
-        df_filtrado = df_filtrado[mascara_variacao_valida]
-        df_filtrado = df_filtrado.drop('delta_potencia', axis=1)
+        dados = dados[mascara_variacao_ok]
+        dados = dados.drop('delta_potencia', axis=1)
     
-    # 4. Remover valores nulos
-    df_filtrado = df_filtrado.dropna(subset=['irradiance', 'active_power'])
+    # Remove valores nulos
+    dados = dados.dropna(subset=['irradiance', 'active_power'])
     
-    pontos_removidos = tamanho_inicial - len(df_filtrado)
+    pontos_removidos = tamanho_inicial - len(dados)
     if pontos_removidos > 0:
-        logger.debug(f"Filtragem de ruído: {pontos_removidos} pontos removidos de {tamanho_inicial}")
+        logger.debug(f"Filtragem: {pontos_removidos} pontos removidos de {tamanho_inicial}")
     
-    return df_filtrado
+    return dados
 
 
-def identificar_saturacao_real_dia(df_dia):
+def identificar_saturacao_real_dia(dataframe_dia):
     """
-    Identifica o primeiro período de saturação real do dia.
+    Encontra o primeiro momento de saturação REAL do dia.
     
-    Saturação REAL = sequência de pelo menos 3 pontos consecutivos onde:
-    - active_power >= POTENCIA_MINIMA
-    
-    Args:
-        df_dia (pd.DataFrame): DataFrame de UM inversor e UM dia, ordenado por date_time
-        
-    Returns:
-        float ou None: Irradiância do primeiro ponto da sequência de saturação confirmada,
-                      ou None se não houver saturação real
+    Saturação real = 3 pontos consecutivos com active_power >= POTENCIA_MINIMA
+    Retorna a irradiância do primeiro ponto da sequência.
     """
-    if df_dia.empty:
+    if dataframe_dia.empty:
         return None
     
-    # Garantir ordenação por tempo
-    df_dia = df_dia.sort_values('date_time').reset_index(drop=True)
+    dados = dataframe_dia.sort_values('date_time').reset_index(drop=True)
     
-    # Percorrer sequencialmente procurando sequência de 3 pontos saturados
-    for i in range(len(df_dia) - 2):
-        # Verificar se os próximos 3 pontos estão todos em saturação
-        pontos_sequencia = df_dia.iloc[i:i+3]
+    # Procura sequência de 3 pontos consecutivos em saturação
+    for i in range(len(dados) - 2):
+        sequencia = dados.iloc[i:i+3]
         
-        if all(pontos_sequencia['active_power'] >= POTENCIA_MINIMA):
-            # Saturação REAL confirmada!
-            # Retornar irradiância do primeiro ponto da sequência
-            irradiancia_saturacao = pontos_sequencia.iloc[0]['irradiance']
-            
-            logger.debug(
-                f"Saturação real confirmada: {len(pontos_sequencia)} pontos consecutivos, "
-                f"irradiância={irradiancia_saturacao:.2f} W/m²"
-            )
-            
+        if all(sequencia['active_power'] >= POTENCIA_MINIMA):
+            # Saturação confirmada! Retorna irradiância do primeiro ponto
+            irradiancia_saturacao = sequencia.iloc[0]['irradiance']
+            logger.debug(f"Saturação confirmada: irradiância={irradiancia_saturacao:.2f} W/m²")
             return irradiancia_saturacao
     
-    # Nenhuma sequência de 3 pontos encontrada
     return None
 
 
 def filtrar_outliers_iqr(valores):
     """
-    Remove outliers usando o método IQR (Interquartile Range).
-    
-    Args:
-        valores (array-like): Lista de valores
-        
-    Returns:
-        array: Valores sem outliers
+    Remove outliers usando método IQR (Interquartile Range).
+    Mantém apenas valores entre Q1-1.5*IQR e Q3+1.5*IQR.
     """
     if len(valores) < 4:
         return valores
@@ -152,39 +117,33 @@ def filtrar_outliers_iqr(valores):
     
     outliers_removidos = len(valores_array) - len(valores_filtrados)
     if outliers_removidos > 0:
-        logger.debug(f"Filtragem IQR: {outliers_removidos} outliers removidos de {len(valores_array)}")
+        logger.debug(f"IQR: {outliers_removidos} outliers removidos")
     
     return valores_filtrados.tolist()
 
 
-def calcular_regua_inversor(df, equipment_id, dias_minimos=1):
+def calcular_regua_inversor(dataframe_completo, equipment_id, dias_minimos=1):
     """
     Calcula a régua (irradiância de referência) para um inversor específico.
     
     Processo:
     1. Para cada dia, identifica saturação real e coleta irradiância
-    2. Filtra valores abaixo de 600 W/m² (dias sem sol)
-    3. Remove outliers usando IQR
-    4. Calcula MEDIANA das irradiâncias de saturação
+    2. Remove valores < 600 W/m² (dias nublados)
+    3. Remove outliers com IQR
+    4. Retorna MEDIANA das irradiâncias válidas
     
-    Args:
-        df (pd.DataFrame): DataFrame com dados do inversor (pode ter vários dias)
-        equipment_id (int): ID do equipamento/inversor
-        dias_minimos (int): Número mínimo de dias com saturação (padrão: 1)
-        
     Returns:
         dict: {
-            'irradiancia_ref_inversor': float (mediana),
+            'irradiancia_ref_inversor': float (régua final),
             'irradiancias_saturacao_dia': dict {data: irradiancia},
             'num_dias_com_saturacao': int,
             'num_dias_total': int
         }
     """
-    # Filtrar dados do inversor
-    df_inversor = df[df['equipment_id'] == equipment_id].copy()
+    dados_inversor = dataframe_completo[dataframe_completo['equipment_id'] == equipment_id].copy()
     
-    if df_inversor.empty:
-        logger.warning(f"Nenhum dado encontrado para equipment_id={equipment_id}")
+    if dados_inversor.empty:
+        logger.warning(f"Nenhum dado para equipment_id={equipment_id}")
         return {
             'irradiancia_ref_inversor': 0.0,
             'irradiancias_saturacao_dia': {},
@@ -192,108 +151,79 @@ def calcular_regua_inversor(df, equipment_id, dias_minimos=1):
             'num_dias_total': 0
         }
     
-    # Garantir coluna de data
-    if 'data' not in df_inversor.columns:
-        df_inversor['data'] = pd.to_datetime(df_inversor['date_time']).dt.date
+    # Garante coluna de data
+    if 'data' not in dados_inversor.columns:
+        dados_inversor['data'] = pd.to_datetime(dados_inversor['date_time']).dt.date
     
-    # Coletar irradiâncias de saturação por dia
-    irradiancias_saturacao_dia = {}
+    # Coleta irradiância de saturação de cada dia
+    irradiancias_por_dia = {}
     
-    for data in df_inversor['data'].unique():
-        df_dia = df_inversor[df_inversor['data'] == data].copy()
+    for data in dados_inversor['data'].unique():
+        dados_dia = dados_inversor[dados_inversor['data'] == data].copy()
+        dados_dia_filtrado = filtrar_ruido_inicial(dados_dia)
         
-        # Filtrar ruído inicial
-        df_dia_filtrado = filtrar_ruido_inicial(df_dia)
-        
-        if df_dia_filtrado.empty:
+        if dados_dia_filtrado.empty:
             continue
         
-        # Identificar saturação real
-        irradiancia_sat = identificar_saturacao_real_dia(df_dia_filtrado)
-        
-        if irradiancia_sat is not None:
-            irradiancias_saturacao_dia[data] = irradiancia_sat
+        irradiancia = identificar_saturacao_real_dia(dados_dia_filtrado)
+        if irradiancia is not None:
+            irradiancias_por_dia[data] = irradiancia
     
-    num_dias_total = len(df_inversor['data'].unique())
-    num_dias_com_saturacao = len(irradiancias_saturacao_dia)
+    num_dias_total = len(dados_inversor['data'].unique())
+    num_dias_com_saturacao = len(irradiancias_por_dia)
     
     if num_dias_com_saturacao < dias_minimos:
-        logger.warning(
-            f"Inversor {equipment_id}: Apenas {num_dias_com_saturacao} dias com saturação "
-            f"(mínimo: {dias_minimos})"
-        )
+        logger.warning(f"Inversor {equipment_id}: apenas {num_dias_com_saturacao} dias com saturação")
         return {
             'irradiancia_ref_inversor': 0.0,
-            'irradiancias_saturacao_dia': irradiancias_saturacao_dia,
+            'irradiancias_saturacao_dia': irradiancias_por_dia,
             'num_dias_com_saturacao': num_dias_com_saturacao,
             'num_dias_total': num_dias_total
         }
     
-    # Extrair valores de irradiância
-    valores_irradiancia = list(irradiancias_saturacao_dia.values())
-    
-    # Filtrar valores abaixo de 600 W/m² (dias sem sol)
-    valores_irradiancia = [v for v in valores_irradiancia if v >= 600]
+    # Filtra valores baixos (dias nublados não servem como referência)
+    valores_irradiancia = [v for v in irradiancias_por_dia.values() if v >= 600]
     
     if not valores_irradiancia:
-        logger.warning(f"Inversor {equipment_id}: Nenhuma irradiância válida (>= 600 W/m²)")
+        logger.warning(f"Inversor {equipment_id}: nenhuma irradiância >= 600 W/m²")
         return {
             'irradiancia_ref_inversor': 0.0,
-            'irradiancias_saturacao_dia': irradiancias_saturacao_dia,
+            'irradiancias_saturacao_dia': irradiancias_por_dia,
             'num_dias_com_saturacao': num_dias_com_saturacao,
             'num_dias_total': num_dias_total
         }
     
-    # Remover outliers usando IQR
+    # Remove outliers e calcula mediana
     valores_filtrados = filtrar_outliers_iqr(valores_irradiancia)
     
     if not valores_filtrados:
-        logger.warning(f"Inversor {equipment_id}: Todos os valores foram removidos como outliers")
+        logger.warning(f"Inversor {equipment_id}: todos valores foram outliers")
         return {
             'irradiancia_ref_inversor': 0.0,
-            'irradiancias_saturacao_dia': irradiancias_saturacao_dia,
+            'irradiancias_saturacao_dia': irradiancias_por_dia,
             'num_dias_com_saturacao': num_dias_com_saturacao,
             'num_dias_total': num_dias_total
         }
     
-    # Calcular MEDIANA (robusta contra outliers)
-    irradiancia_ref = np.median(valores_filtrados)
+    # Régua final = mediana (robusta contra outliers)
+    regua_final = np.median(valores_filtrados)
     
-    logger.info(
-        f"Inversor {equipment_id}: Régua calculada = {irradiancia_ref:.2f} W/m² "
-        f"(mediana de {len(valores_filtrados)} dias com saturação)"
-    )
+    logger.info(f"Inversor {equipment_id}: régua = {regua_final:.2f} W/m² (mediana de {len(valores_filtrados)} dias)")
     
     return {
-        'irradiancia_ref_inversor': float(irradiancia_ref),
-        'irradiancias_saturacao_dia': irradiancias_saturacao_dia,
+        'irradiancia_ref_inversor': float(regua_final),
+        'irradiancias_saturacao_dia': irradiancias_por_dia,
         'num_dias_com_saturacao': num_dias_com_saturacao,
         'num_dias_total': num_dias_total
     }
 
 
-def calcular_regua_skid(df, df_relacao_skid, skid_id=None, skid_name=None):
+def calcular_regua_skid(dataframe_completo, df_relacao_skid, skid_id=None, skid_name=None):
     """
-    Calcula a régua (irradiância de referência) para um skid específico.
-    
-    Processo:
-    1. Calcula régua para cada inversor do skid
-    2. Consolida usando MEDIANA das medianas dos inversores
-    
-    Args:
-        df (pd.DataFrame): DataFrame com dados de todos os inversores
-        df_relacao_skid (pd.DataFrame): DataFrame com relação equipment_id -> skid_id/skid_name
-        skid_id (int, optional): ID do skid (se fornecido, filtra por ele)
-        skid_name (str, optional): Nome do skid (se fornecido, filtra por ele)
-        
-    Returns:
-        dict: {
-            'irradiancia_ref_skid': float (mediana das medianas),
-            'inversores': dict {equipment_id: {'irradiancia_ref_inversor': float, ...}},
-            'num_inversores': int
-        }
+    Calcula a régua para um skid (grupo de inversores).
+    Usa mediana das réguas de cada inversor do skid.
     """
-    # Filtrar inversores do skid
+    # Identifica inversores do skid
     if skid_id is not None:
         equipamentos_skid = df_relacao_skid[
             df_relacao_skid['skid_id'] == skid_id
@@ -304,96 +234,55 @@ def calcular_regua_skid(df, df_relacao_skid, skid_id=None, skid_name=None):
         ]['equipment_id'].tolist()
     else:
         logger.error("skid_id ou skid_name deve ser fornecido")
-        return {
-            'irradiancia_ref_skid': 0.0,
-            'inversores': {},
-            'num_inversores': 0
-        }
+        return {'irradiancia_ref_skid': 0.0, 'inversores': {}, 'num_inversores': 0}
     
     if not equipamentos_skid:
-        logger.warning(f"Nenhum equipamento encontrado para skid_id={skid_id}, skid_name={skid_name}")
-        return {
-            'irradiancia_ref_skid': 0.0,
-            'inversores': {},
-            'num_inversores': 0
-        }
+        logger.warning(f"Nenhum equipamento para skid {skid_id or skid_name}")
+        return {'irradiancia_ref_skid': 0.0, 'inversores': {}, 'num_inversores': 0}
     
-    # Calcular régua para cada inversor
+    # Calcula régua de cada inversor
     reguas_inversores = {}
     valores_regua = []
     
     for equipment_id in equipamentos_skid:
-        resultado = calcular_regua_inversor(df, equipment_id)
+        resultado = calcular_regua_inversor(dataframe_completo, equipment_id)
         
         if resultado['irradiancia_ref_inversor'] > 0:
             reguas_inversores[equipment_id] = resultado
             valores_regua.append(resultado['irradiancia_ref_inversor'])
     
     if not valores_regua:
-        logger.warning(f"Skid {skid_id or skid_name}: Nenhum inversor com régua válida")
+        logger.warning(f"Skid {skid_id or skid_name}: nenhuma régua válida")
         return {
             'irradiancia_ref_skid': 0.0,
             'inversores': reguas_inversores,
             'num_inversores': len(equipamentos_skid)
         }
     
-    # Calcular MEDIANA das medianas dos inversores
-    irradiancia_ref_skid = np.median(valores_regua)
+    # Régua do skid = mediana das réguas dos inversores
+    regua_skid = np.median(valores_regua)
     
-    logger.info(
-        f"Skid {skid_id or skid_name}: Régua calculada = {irradiancia_ref_skid:.2f} W/m² "
-        f"(mediana de {len(valores_regua)} inversores)"
-    )
+    logger.info(f"Skid {skid_id or skid_name}: régua = {regua_skid:.2f} W/m² (mediana de {len(valores_regua)} inversores)")
     
     return {
-        'irradiancia_ref_skid': float(irradiancia_ref_skid),
+        'irradiancia_ref_skid': float(regua_skid),
         'inversores': reguas_inversores,
         'num_inversores': len(equipamentos_skid)
     }
 
 
-def calcular_reguas_todos_inversores(df):
-    """
-    Calcula a régua para todos os inversores no DataFrame.
-    
-    Args:
-        df (pd.DataFrame): DataFrame com dados de todos os inversores
-        
-    Returns:
-        dict: {
-            equipment_id: {
-                'irradiancia_ref_inversor': float,
-                'irradiancias_saturacao_dia': dict,
-                'num_dias_com_saturacao': int,
-                'num_dias_total': int
-            }
-        }
-    """
+def calcular_reguas_todos_inversores(dataframe_completo):
+    """Calcula a régua para todos os inversores no DataFrame."""
     reguas = {}
     
-    for equipment_id in df['equipment_id'].unique():
-        reguas[equipment_id] = calcular_regua_inversor(df, equipment_id)
+    for equipment_id in dataframe_completo['equipment_id'].unique():
+        reguas[equipment_id] = calcular_regua_inversor(dataframe_completo, equipment_id)
     
     return reguas
 
 
-def calcular_reguas_todos_skids(df, df_relacao_skid):
-    """
-    Calcula a régua para todos os skids no DataFrame.
-    
-    Args:
-        df (pd.DataFrame): DataFrame com dados de todos os inversores
-        df_relacao_skid (pd.DataFrame): DataFrame com relação equipment_id -> skid_id/skid_name
-        
-    Returns:
-        dict: {
-            skid_id: {
-                'irradiancia_ref_skid': float,
-                'inversores': dict,
-                'num_inversores': int
-            }
-        }
-    """
+def calcular_reguas_todos_skids(dataframe_completo, df_relacao_skid):
+    """Calcula a régua para todos os skids."""
     reguas_skids = {}
     
     for skid_id in df_relacao_skid['skid_id'].unique():
@@ -402,7 +291,7 @@ def calcular_reguas_todos_skids(df, df_relacao_skid):
         ]['skid_name'].iloc[0]
         
         reguas_skids[skid_id] = calcular_regua_skid(
-            df, df_relacao_skid, skid_id=skid_id
+            dataframe_completo, df_relacao_skid, skid_id=skid_id
         )
         reguas_skids[skid_id]['skid_name'] = skid_name
     
@@ -410,33 +299,14 @@ def calcular_reguas_todos_skids(df, df_relacao_skid):
 
 
 def obter_regua_inversor(reguas_dict, equipment_id):
-    """
-    Obtém a régua de um inversor específico.
-    
-    Args:
-        reguas_dict (dict): Dicionário retornado por calcular_reguas_todos_inversores()
-        equipment_id (int): ID do equipamento
-        
-    Returns:
-        float: Irradiância de referência do inversor, ou 0 se não encontrado
-    """
+    """Obtém a régua de um inversor específico (0 se não encontrado)."""
     if equipment_id in reguas_dict:
         return reguas_dict[equipment_id].get('irradiancia_ref_inversor', 0.0)
     return 0.0
 
 
 def obter_regua_skid(reguas_skids_dict, skid_id):
-    """
-    Obtém a régua de um skid específico.
-    
-    Args:
-        reguas_skids_dict (dict): Dicionário retornado por calcular_reguas_todos_skids()
-        skid_id (int): ID do skid
-        
-    Returns:
-        float: Irradiância de referência do skid, ou 0 se não encontrado
-    """
+    """Obtém a régua de um skid específico (0 se não encontrado)."""
     if skid_id in reguas_skids_dict:
         return reguas_skids_dict[skid_id].get('irradiancia_ref_skid', 0.0)
     return 0.0
-

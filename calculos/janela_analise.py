@@ -1,173 +1,123 @@
-
 """
-Módulo para identificação da janela de análise.
-A janela começa quando a potência atinge o mínimo (249.205 kW) e termina às 18h30.
+Módulo para Identificação da Janela de Análise
+==============================================
+Define o período diário onde a análise de clipping é válida:
+- INÍCIO: Primeiro momento em que potência >= 249.205 kW (saturação)
+- FIM: Fixo às 18:30 (após esse horário, irradiância insuficiente para clipping)
 """
 
 import logging
 import pandas as pd
-from datetime import time
-from config import POTENCIA_MINIMA, HORARIO_FIM_ANALISE, MIN_VARIATION, MAX_VARIATION, LOG_LEVEL, LOG_FORMAT
+from config import POTENCIA_MINIMA, HORARIO_FIM_ANALISE, LOG_LEVEL, LOG_FORMAT
 
-# Configurar logging
 logging.basicConfig(level=LOG_LEVEL, format=LOG_FORMAT)
 logger = logging.getLogger(__name__)
 
 
-def aplicar_filtro_joelho(df):
+def identificar_janela_analise(dataframe_medicoes):
     """
-    Aplica o filtro do "Joelho" nos dados.
+    Filtra os dados para manter apenas os registros dentro da janela de análise.
     
-    Critérios:
-    1. Potência >= POTENCIA_MINIMA (249.205 kW)
-    2. Variação (Atual - Anterior) entre MIN_VARIATION (-0.15) e MAX_VARIATION (0.15)
+    Regras:
+    1. INÍCIO: Primeiro momento do dia onde active_power >= POTENCIA_MINIMA
+    2. FIM: Fixo às 18:30:00 (HORARIO_FIM_ANALISE)
     
     Args:
-        df: DataFrame com dados de UM equipamento e UM dia (ordenado por tempo)
-        
+        dataframe_medicoes (pd.DataFrame): DataFrame com colunas:
+            - date_time: timestamp das medições
+            - active_power: potência ativa em kW
+            - equipment_id: ID do inversor
+                           
     Returns:
-        pd.DataFrame: Apenas as linhas que satisfazem o critério do joelho.
-    """
-    # Calcular variação (diferença)
-    # diff() calcula elemento atual - anterior
-    df['variacao'] = df['active_power'].diff()
-    
-    # Aplicar filtro
-    # Nota: A primeira linha terá variação NaN e será descartada, o que é correto
-    # pois não podemos avaliar a variação sem o anterior.
-    mask_joelho = (
-        (df['active_power'] >= POTENCIA_MINIMA) &
-        (df['variacao'] >= MIN_VARIATION) &
-        (df['variacao'] <= MAX_VARIATION)
-    )
-    
-    return df[mask_joelho].copy()
-
-
-def identificar_janela_analise(df):
-    """
-    Identifica e filtra os dados dentro da janela de análise e aplica o filtro do joelho.
-    
-    Regras de Negócio:
-    1. Início: Primeiro momento do dia onde active_power >= POTENCIA_MINIMA.
-       (Tudo antes disso é descartado)
-    2. Fim: Fixo às 18:30:00.
-    3. Filtro de Validade (Joelho): Dentro desse período, apenas manter linhas onde:
-       - active_power >= POTENCIA_MINIMA
-       - -0.15 <= (active_power - anterior) <= 0.15
-    
-    Args:
-        df (pd.DataFrame): DataFrame com colunas obrigatórias:
-                          - date_time: timestamp dos dados
-                          - active_power: potência ativa em kW
-                          - equipment_id: ID do equipamento
-                          
-    Returns:
-        pd.DataFrame: DataFrame filtrado contendo apenas os dados VÁLIDOS para análise.
+        pd.DataFrame: DataFrame filtrado contendo apenas dados dentro da janela
     """
     try:
-        if df.empty:
+        if dataframe_medicoes.empty:
             logger.warning("DataFrame vazio recebido para identificação de janela.")
-            return df
+            return dataframe_medicoes
         
-        # Garantir que date_time é datetime
-        df = df.copy()
-        df['date_time'] = pd.to_datetime(df['date_time'])
+        dados = dataframe_medicoes.copy()
+        dados['date_time'] = pd.to_datetime(dados['date_time'])
         
-        # Ordenar por equipamento e tempo (crítico para o diff funcionar)
-        df = df.sort_values(by=['equipment_id', 'date_time'])
+        # Ordena por equipamento e tempo (necessário para processamento sequencial)
+        dados = dados.sort_values(by=['equipment_id', 'date_time'])
         
-        # Extrair data e hora
-        df['data'] = df['date_time'].dt.date
-        df['hora'] = df['date_time'].dt.time
+        # Extrai data e hora para filtros
+        dados['data'] = dados['date_time'].dt.date
+        dados['hora'] = dados['date_time'].dt.time
         
-        # Converter horário de fim para time object
         hora_fim = pd.to_datetime(HORARIO_FIM_ANALISE).time()
         
-        dfs_validos = []
+        dados_na_janela = []
         
-        # Processar por equipamento e por dia
-        for equipment_id in df['equipment_id'].unique():
-            mascara_equipment = df['equipment_id'] == equipment_id
-            df_equip = df[mascara_equipment]
+        # Processa cada inversor separadamente
+        for equipment_id in dados['equipment_id'].unique():
+            dados_inversor = dados[dados['equipment_id'] == equipment_id]
             
-            for data in df_equip['data'].unique():
-                mascara_dia = df_equip['data'] == data
-                dados_dia = df_equip[mascara_dia].copy()
+            # Processa cada dia do inversor
+            for data in dados_inversor['data'].unique():
+                dados_dia = dados_inversor[dados_inversor['data'] == data].copy()
                 
-                # 1. Encontrar INÍCIO da análise (primeira vez que atinge a mínima)
-                # Isso define o "corte inicial"
-                dados_potencia_minima = dados_dia[dados_dia['active_power'] >= POTENCIA_MINIMA]
+                # Encontra o primeiro momento em que atingiu saturação
+                dados_saturacao = dados_dia[dados_dia['active_power'] >= POTENCIA_MINIMA]
                 
-                if not dados_potencia_minima.empty:
-                    horario_inicio = dados_potencia_minima['date_time'].min()
+                if not dados_saturacao.empty:
+                    horario_inicio = dados_saturacao['date_time'].min()
                     
-                    # 2. Recortar Janela Temporal (Início detectado até 18:30)
-                    # Nota: Pegamos o dados_dia original para aplicar o corte temporal
-                    # para garantir que temos a sequência correta para o diff
-                    mask_tempo = (
+                    # Recorta: desde a primeira saturação até 18:30
+                    mascara_janela = (
                         (dados_dia['date_time'] >= horario_inicio) &
                         (dados_dia['hora'] <= hora_fim)
                     )
-                    dados_janela = dados_dia[mask_tempo].copy()
+                    dados_janela = dados_dia[mascara_janela].copy()
                     
                     if not dados_janela.empty:
-                        # 3. Janela Temporal Definida
-                        # NÃO aplicamos mais o filtro do joelho aqui para o DataFrame principal.
-                        # O filtro do joelho será aplicado APENAS no cálculo de energia perdida.
-                        # Para energia gerada, usamos todos os dados da janela.
-                        
                         dados_janela['dentro_janela'] = True
-                        dfs_validos.append(dados_janela)
+                        dados_na_janela.append(dados_janela)
         
-        if not dfs_validos:
+        if not dados_na_janela:
             logger.warning("Nenhum dado restou após aplicação da janela temporal.")
-            return pd.DataFrame(columns=df.columns)
+            return pd.DataFrame(columns=dataframe_medicoes.columns)
             
-        # Concatenar todos os pedaços válidos
-        df_final = pd.concat(dfs_validos)
+        resultado = pd.concat(dados_na_janela)
         
-        # Remover colunas auxiliares
-        colunas_remover = ['data', 'hora']
-        df_final = df_final.drop(columns=[c for c in colunas_remover if c in df_final.columns])
+        # Remove colunas auxiliares
+        resultado = resultado.drop(columns=['data', 'hora'], errors='ignore')
         
-        registros_originais = len(df)
-        registros_filtrados = len(df_final)
-        logger.info(
-            f"Janela Temporal aplicada: {registros_filtrados} de {registros_originais} "
-            f"registros ({100*registros_filtrados/registros_originais:.1f}%) mantidos."
-        )
+        registros_originais = len(dataframe_medicoes)
+        registros_filtrados = len(resultado)
+        percentual = 100 * registros_filtrados / registros_originais if registros_originais > 0 else 0
         
-        return df_final
+        logger.info(f"Janela aplicada: {registros_filtrados}/{registros_originais} registros ({percentual:.1f}%)")
+        
+        return resultado
     
     except Exception as e:
         logger.error(f"Erro ao identificar janela de análise: {e}")
         raise
 
 
-def adicionar_marcadores_dia(df):
+def adicionar_marcadores_dia(dataframe_medicoes):
     """
-    Adiciona colunas auxiliares para facilitar análises por dia.
+    Adiciona colunas auxiliares para análises diárias.
     
     Args:
-        df (pd.DataFrame): DataFrame com coluna date_time.
+        dataframe_medicoes (pd.DataFrame): DataFrame com coluna date_time
         
     Returns:
         pd.DataFrame: DataFrame com colunas adicionais:
-                     - data: date (apenas a data, sem hora)
-                     - dia: int (dia do mês)
-                     - mes: int (mês)
-                     - ano: int (ano)
+            - data: apenas a data (sem hora)
+            - dia, mes, ano: componentes separados
     """
     try:
-        df = df.copy()
-        df['data'] = df['date_time'].dt.date
-        df['dia'] = df['date_time'].dt.day
-        df['mes'] = df['date_time'].dt.month
-        df['ano'] = df['date_time'].dt.year
+        dados = dataframe_medicoes.copy()
+        dados['data'] = dados['date_time'].dt.date
+        dados['dia'] = dados['date_time'].dt.day
+        dados['mes'] = dados['date_time'].dt.month
+        dados['ano'] = dados['date_time'].dt.year
         
         logger.debug("Marcadores de dia adicionados ao DataFrame.")
-        return df
+        return dados
     except Exception as e:
         logger.error(f"Erro ao adicionar marcadores de dia: {e}")
         raise
