@@ -1,0 +1,1850 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clipping Solar & Cálculo Integral</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=DM+Sans:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+
+  <!-- MathJax -->
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  <!-- ECharts -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+
+  <style>
+    :root {
+      --bg:        #EFF2F7;
+      --white:     #FFFFFF;
+      --border:    #E2E8F0;
+      --text:      #1E293B;
+      --secondary: #64748B;
+      --muted:     #94A3B8;
+      --green:     #16A34A;
+      --green-lt:  #F0FDF4;
+      --green-bd:  rgba(22,163,74,0.2);
+      --blue:      #2563EB;
+      --blue-lt:   #EFF6FF;
+      --blue-bd:   rgba(37,99,235,0.2);
+      --red:       #DC2626;
+      --red-lt:    #FEF2F2;
+      --amber:     #D97706;
+      --amber-lt:  #FFFBEB;
+      --slate:     #475569;
+      --heading:   'Outfit', sans-serif;
+      --body:      'DM Sans', sans-serif;
+      --mono:      'Fira Code', monospace;
+      --ease:      cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+
+    body {
+      font-family: var(--body);
+      background: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    /* ── SLIDES ─────────────────────────────── */
+    .slide {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: clamp(2rem, 4vw, 5rem);
+    }
+
+    .slide-inner {
+      width: 100%;
+      max-width: min(90vw, 1100px);
+    }
+
+    /* ── PROGRESS BAR ────────────────────────── */
+    .progress {
+      position: fixed;
+      top: 0; left: 0;
+      height: 3px;
+      background: var(--blue);
+      transition: width 0.3s ease;
+      z-index: 100;
+    }
+
+    /* ── NAV DOTS ────────────────────────────── */
+    .nav {
+      position: fixed;
+      bottom: 1.25rem;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      z-index: 100;
+    }
+    .nav-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--border);
+      border: none;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      padding: 0;
+    }
+    .nav-dot.active {
+      background: var(--blue);
+      transform: scale(1.4);
+    }
+
+    /* ── SLIDE NUMBER ────────────────────────── */
+    .slide-num {
+      position: fixed;
+      bottom: 1.25rem;
+      right: 1.5rem;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+      z-index: 100;
+    }
+
+    /* ── ANIMATIONS ──────────────────────────── */
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
+    }
+    .reveal-left {
+      opacity: 0;
+      transform: translateX(-24px);
+      transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
+    }
+    .reveal-scale {
+      opacity: 0;
+      transform: scale(0.94);
+      transition: opacity 0.55s var(--ease), transform 0.55s var(--ease);
+    }
+    .reveal.in, .reveal-left.in, .reveal-scale.in {
+      opacity: 1;
+      transform: none;
+    }
+    .slide:target .reveal,
+    .slide:target .reveal-left,
+    .slide:target .reveal-scale {
+      opacity: 1;
+      transform: none;
+    }
+    .d1 { transition-delay: 0.05s; }
+    .d2 { transition-delay: 0.15s; }
+    .d3 { transition-delay: 0.25s; }
+    .d4 { transition-delay: 0.35s; }
+    .d5 { transition-delay: 0.45s; }
+    .d6 { transition-delay: 0.55s; }
+
+    /* ── TYPOGRAPHY ──────────────────────────── */
+    .h-display {
+      font-family: var(--heading);
+      font-size: clamp(2.2rem, 5.5vw, 4.2rem);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .h-title {
+      font-family: var(--heading);
+      font-size: clamp(1.6rem, 3.5vw, 2.6rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      margin-bottom: 0.5rem;
+    }
+    .h-section {
+      font-family: var(--heading);
+      font-size: clamp(1.2rem, 2.5vw, 1.8rem);
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 0.4rem;
+    }
+    .body-lg { font-size: clamp(1rem, 2vw, 1.25rem); line-height: 1.65; color: var(--secondary); }
+    .body-md { font-size: clamp(0.9rem, 1.6vw, 1.1rem); line-height: 1.65; color: var(--secondary); }
+    .body-sm { font-size: clamp(0.8rem, 1.3vw, 0.95rem); line-height: 1.6; color: var(--secondary); }
+    .mono    { font-family: var(--mono); font-size: 0.9em; }
+
+    /* ── CHIPS / TAGS ────────────────────────── */
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+    }
+    .chip-blue   { background: var(--blue-lt);  color: var(--blue);  border: 1px solid var(--blue-bd); }
+    .chip-green  { background: var(--green-lt); color: var(--green); border: 1px solid var(--green-bd); }
+    .chip-amber  { background: var(--amber-lt); color: var(--amber); border: 1px solid rgba(217,119,6,0.2); }
+    .chip-slate  { background: #F8FAFC; color: var(--slate); border: 1px solid var(--border); }
+
+    /* ── CARDS ───────────────────────────────── */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: clamp(1rem, 2vw, 1.5rem);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+    .card-accent-green { border-left: 3px solid var(--green); }
+    .card-accent-blue  { border-left: 3px solid var(--blue); }
+    .card-accent-red   { border-left: 3px solid var(--red); }
+    .card-accent-amber { border-left: 3px solid var(--amber); }
+
+    /* ── DIVIDER ─────────────────────────────── */
+    .divider { width: 48px; height: 3px; border-radius: 2px; margin: 1rem 0; background: var(--blue); }
+
+    /* ── GRIDS ───────────────────────────────── */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(1rem, 2vw, 2rem); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(0.8rem, 1.5vw, 1.5rem); }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(0.8rem, 1.5vw, 1.2rem); }
+
+    /* ── FLOW DIAGRAM ────────────────────────── */
+    .flow {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      justify-content: center;
+      flex-wrap: nowrap;
+    }
+    .flow-node {
+      background: var(--white);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 0.8rem 1.2rem;
+      text-align: center;
+      min-width: 120px;
+    }
+    .flow-node .icon { font-size: 1.6rem; display: block; margin-bottom: 4px; }
+    .flow-node .label { font-family: var(--heading); font-size: 0.8rem; font-weight: 600; color: var(--text); }
+    .flow-node .unit { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); margin-top: 2px; display: block; }
+    .flow-arrow {
+      font-size: 1.4rem;
+      color: var(--muted);
+      padding: 0 0.5rem;
+      flex-shrink: 0;
+    }
+    .flow-node.highlight { border-color: var(--blue); background: var(--blue-lt); }
+    .flow-node.warn      { border-color: var(--red);  background: var(--red-lt); }
+    .solar-chain {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
+      margin: 1.15rem 0 1.25rem;
+    }
+    .solar-step {
+      text-align: center;
+      max-width: 156px;
+    }
+    .solar-step .flow-node {
+      margin: 0 auto;
+      min-width: 118px;
+      padding: 0.58rem 0.7rem;
+    }
+    .solar-step p {
+      font-size: 0.64rem;
+      color: var(--secondary);
+      margin-top: 7px;
+      line-height: 1.36;
+    }
+    .solar-step .unit-line {
+      display: block;
+      font-family: var(--mono);
+      color: var(--muted);
+      font-size: 0.6rem;
+      margin-top: 3px;
+    }
+    .step-meta {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: var(--slate);
+      padding: 2px 6px;
+      font-family: var(--mono);
+      font-size: 0.55rem;
+      line-height: 1.2;
+    }
+    .process-lane {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 0.8rem;
+    }
+    .lane-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+      min-height: 142px;
+    }
+    .lane-card .lane-title {
+      font-family: var(--heading);
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 0.45rem;
+    }
+    .lane-card ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      padding: 0;
+      margin: 0;
+    }
+    .lane-card li {
+      font-size: 0.74rem;
+      line-height: 1.42;
+      color: var(--secondary);
+      display: flex;
+      gap: 6px;
+      align-items: flex-start;
+    }
+    .lane-card li::before {
+      content: '›';
+      color: var(--blue);
+      font-weight: 800;
+      line-height: 1.35;
+    }
+    .integral-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.8rem;
+    }
+    .integral-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+    }
+    .integral-card .tag {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.55px;
+      margin-bottom: 0.4rem;
+    }
+    .code-shot {
+      background: #0F172A;
+      color: #DDE7F7;
+      border-radius: 10px;
+      border: 1px solid rgba(15,23,42,0.15);
+      box-shadow: 0 16px 34px rgba(15,23,42,0.16);
+      overflow: hidden;
+    }
+    .code-shot-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0.55rem 0.75rem;
+      background: #111827;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      color: #94A3B8;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+    }
+    .window-dots {
+      display: inline-flex;
+      gap: 5px;
+      align-items: center;
+    }
+    .window-dots span {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: block;
+    }
+    .dot-red { background: #EF4444; }
+    .dot-amber { background: #F59E0B; }
+    .dot-green { background: #22C55E; }
+    .code-shot pre {
+      margin: 0;
+      padding: 0.8rem 0.95rem;
+      overflow: hidden;
+      font-family: var(--mono);
+      font-size: clamp(0.62rem, 0.95vw, 0.78rem);
+      line-height: 1.58;
+      white-space: pre-wrap;
+    }
+    .code-shot .kw { color: #93C5FD; }
+    .code-shot .fn { color: #A7F3D0; }
+    .code-shot .cm { color: #64748B; }
+    .code-shot .st { color: #FDE68A; }
+    .code-shot .num { color: #FDBA74; }
+    .method-stack {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.55rem;
+    }
+    .method-card {
+      display: grid;
+      grid-template-columns: 0.82fr 1.18fr;
+      gap: 0.65rem;
+      align-items: stretch;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.55rem;
+      box-shadow: 0 10px 24px rgba(15,23,42,0.06);
+    }
+    .method-copy {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.22rem;
+      min-width: 0;
+    }
+    .method-title {
+      font-size: clamp(0.78rem, 1vw, 0.95rem);
+      font-weight: 800;
+      color: var(--text);
+    }
+    .method-text {
+      font-size: clamp(0.62rem, 0.82vw, 0.78rem);
+      line-height: 1.35;
+      color: var(--muted);
+    }
+    .method-formula {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      max-width: 100%;
+      margin-top: 0.18rem;
+      padding: 0.22rem 0.42rem;
+      border-radius: 7px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      color: var(--blue);
+      font-family: var(--mono);
+      font-size: clamp(0.54rem, 0.72vw, 0.66rem);
+      line-height: 1.3;
+    }
+    .method-code pre {
+      padding: 0.55rem 0.65rem;
+      font-size: clamp(0.52rem, 0.72vw, 0.65rem);
+      line-height: 1.42;
+    }
+    .math-bridge {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+    }
+    .math-step {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+      box-shadow: 0 10px 24px rgba(15,23,42,0.06);
+    }
+    .math-step .kicker {
+      font-size: clamp(0.6rem, 0.78vw, 0.72rem);
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      margin-bottom: 0.3rem;
+    }
+    .math-step .title {
+      font-size: clamp(0.85rem, 1.05vw, 1rem);
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 0.25rem;
+    }
+    .math-step p {
+      font-size: clamp(0.66rem, 0.86vw, 0.82rem);
+      color: var(--muted);
+      line-height: 1.42;
+    }
+    .formula-mini {
+      margin-top: 0.48rem;
+      padding: 0.46rem 0.55rem;
+      border-radius: 8px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      font-size: clamp(0.68rem, 0.92vw, 0.86rem);
+      text-align: center;
+      color: var(--text);
+    }
+    .variable-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.55rem;
+    }
+    .variable-pill {
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.55rem;
+    }
+    .variable-pill strong {
+      display: block;
+      font-family: var(--mono);
+      font-size: clamp(0.62rem, 0.8vw, 0.74rem);
+      color: var(--blue);
+      margin-bottom: 0.18rem;
+    }
+    .variable-pill span {
+      display: block;
+      font-size: clamp(0.58rem, 0.74vw, 0.7rem);
+      color: var(--muted);
+      line-height: 1.3;
+    }
+    .equation-stack {
+      display: grid;
+      gap: 0.45rem;
+    }
+    .equation-row {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 0.55rem;
+      align-items: center;
+      padding: 0.52rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #F8FAFC;
+    }
+    .equation-row code {
+      font-family: var(--mono);
+      color: var(--blue);
+      font-size: clamp(0.55rem, 0.76vw, 0.7rem);
+      white-space: normal;
+    }
+    .equation-row span {
+      color: var(--muted);
+      font-size: clamp(0.58rem, 0.76vw, 0.72rem);
+      line-height: 1.34;
+    }
+    .logic-list {
+      display: grid;
+      gap: 0.45rem;
+    }
+    .logic-item {
+      display: grid;
+      grid-template-columns: 26px 1fr;
+      gap: 0.55rem;
+      align-items: start;
+      padding: 0.52rem 0.6rem;
+      border-radius: 8px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+    }
+    .logic-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: #fff;
+      background: var(--blue);
+    }
+    .logic-item strong {
+      display: block;
+      margin-bottom: 0.12rem;
+      color: var(--text);
+      font-size: clamp(0.7rem, 0.9vw, 0.86rem);
+    }
+    .logic-item span {
+      color: var(--muted);
+      font-size: clamp(0.6rem, 0.78vw, 0.74rem);
+      line-height: 1.35;
+    }
+    .calc-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+    }
+    .calc-mini {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+    }
+    .calc-mini .label {
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.55px;
+      margin-bottom: 0.35rem;
+    }
+    .calc-mini .value {
+      font-family: var(--heading);
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    /* ── CSV TABLE ───────────────────────────── */
+    .csv-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: clamp(0.65rem, 1.2vw, 0.8rem);
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .csv-table th {
+      background: #F1F5F9;
+      color: var(--secondary);
+      padding: 8px 14px;
+      text-align: left;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.75em;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .csv-table td {
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+    .csv-table tr:last-child td { border-bottom: none; }
+    .csv-table tr:hover td { background: #F8FAFC; }
+    .csv-table td.hi-green { color: var(--green); font-weight: 600; }
+    .csv-table td.hi-amber { color: var(--amber); font-weight: 600; }
+    .csv-table td.hi-blue  { color: var(--blue);  font-weight: 600; }
+
+    /* ── FORMULA BLOCK ───────────────────────── */
+    .formula-box {
+      background: var(--blue-lt);
+      border: 1px solid var(--blue-bd);
+      border-radius: 10px;
+      padding: 1.2rem 1.6rem;
+      text-align: center;
+    }
+    .formula-box .mjx-container { font-size: 1.2em !important; }
+
+    /* ── METRIC BIG ──────────────────────────── */
+    .metric-big .val {
+      font-family: var(--heading);
+      font-size: clamp(2rem, 4vw, 3rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+    .metric-big .lbl {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      font-weight: 600;
+      margin-top: 4px;
+    }
+
+    /* ── COEF TABLE ──────────────────────────── */
+    .coef-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .coef-row:last-child { border-bottom: none; }
+    .coef-badge {
+      width: 28px; height: 28px;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--heading);
+      font-weight: 700;
+      font-size: 0.85rem;
+      flex-shrink: 0;
+    }
+
+    /* ── SLIDE THEMES ────────────────────────── */
+    .slide-hero    { background: var(--white); }
+    .slide-light   { background: var(--bg); }
+    .slide-section { background: var(--blue); }
+    .slide-dark    { background: #1E293B; }
+
+    .slide-section .h-display,
+    .slide-section .h-title,
+    .slide-section .body-lg { color: white; }
+    .slide-section .body-lg { color: rgba(255,255,255,0.75); }
+    .slide-section .nav-dot { background: rgba(255,255,255,0.35); }
+    .slide-section .nav-dot.active { background: white; }
+
+    /* ── SLIDE-SPECIFIC ──────────────────────── */
+    #s1 { background: var(--white); }
+    #s1 .kicker {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--blue);
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #s1 .kicker::before {
+      content: '';
+      display: inline-block;
+      width: 20px; height: 2px;
+      background: var(--blue);
+    }
+
+    /* Clipping diagram */
+    .clipping-diagram {
+      position: relative;
+      height: 120px;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .clipping-diagram svg { width: 100%; height: 100%; }
+
+    /* ── PRINT ───────────────────────────────── */
+    @media print {
+      .slide { page-break-after: always; height: 100vh; }
+      .nav, .progress, .slide-num { display: none; }
+      .reveal, .reveal-left, .reveal-scale { opacity: 1; transform: none; }
+    }
+
+    @media (max-height: 650px) {
+      .slide { padding: 1.5rem; }
+      .h-display { font-size: clamp(1.6rem, 4vw, 2.6rem); }
+    }
+
+    @media (max-width: 900px) {
+      .solar-chain { flex-wrap: wrap; row-gap: 0.8rem; }
+      .solar-chain .flow-arrow { display: none; }
+      .solar-step { max-width: 150px; }
+      .integral-pair { grid-template-columns: 1fr; }
+      .math-bridge, .variable-grid { grid-template-columns: 1fr 1fr; }
+      .equation-row, .method-card { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="progress" id="progress"></div>
+<nav class="nav" id="nav"></nav>
+<div class="slide-num" id="slide-num"></div>
+
+<!-- ══════════════════════════════════════
+     SLIDE 1 — TÍTULO
+     ══════════════════════════════════════ -->
+<section class="slide slide-hero" id="s1">
+  <div class="slide-inner">
+    <div class="kicker reveal d1">Cálculo 1 — IFES</div>
+    <h1 class="h-display reveal d2">
+      Clipping Solar<br>
+      <span style="color: var(--blue)">&amp; Integral Definida</span>
+    </h1>
+    <div class="divider reveal d3"></div>
+    <p class="body-lg reveal d4" style="max-width: 580px; margin-top: 0.5rem;">
+      Como a matemática calcula a energia que uma usina fotovoltaica <em>deixou de gerar</em>.
+    </p>
+    <div style="display: flex; gap: 10px; margin-top: 2rem; flex-wrap: wrap;" class="reveal d5">
+      <span class="chip chip-blue">Integração Numérica</span>
+      <span class="chip chip-green">Energia Solar</span>
+      <span class="chip chip-amber">Dados Reais</span>
+      <span class="chip chip-slate">Estagio em Empresa</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 2 — CONTEXTO
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s2">
+  <div class="slide-inner">
+    <p class="chip chip-slate reveal d1" style="margin-bottom: 1rem;">Contexto</p>
+    <h2 class="h-title reveal d2">De onde vem este trabalho?</h2>
+    <div class="divider reveal d3"></div>
+    <div class="grid-2 reveal d4" style="margin-top: 1.5rem; gap: 1.2rem;">
+      <div class="card card-accent-blue">
+        <div style="font-size: 2rem; margin-bottom: 0.6rem;">🏭</div>
+        <div class="h-section">Estágio em empresa de energia solar</div>
+        <p class="body-sm" style="margin-top: 0.4rem;">
+          Atuação na área de dados. Uma das demandas era calcular as <strong>perdas por clipping</strong> nas usinas fotovoltaicas da empresa.
+        </p>
+      </div>
+      <div class="card card-accent-green">
+        <div style="font-size: 2rem; margin-bottom: 0.6rem;">📐</div>
+        <div class="h-section">Conexão com Cálculo 1</div>
+        <p class="body-sm" style="margin-top: 0.4rem;">
+          O cálculo dessa perda é, na essência, uma <strong>integral definida</strong> — a mesma que estudamos na teoria, aplicada em dados reais de uma usina.
+        </p>
+      </div>
+    </div>
+    <div class="card reveal d5" style="margin-top: 1.2rem; background: var(--blue-lt); border-color: var(--blue-bd);">
+      <p class="body-md" style="color: var(--blue);">
+        <strong>Objetivo da apresentação:</strong> mostrar que a integral não é só teoria — ela está rodando em software profissional de monitoramento de energia solar agora mesmo.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 3 — O SOL E A IRRADIÂNCIA
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s3">
+  <div class="slide-inner">
+    <p class="chip chip-amber reveal d1" style="margin-bottom: 0.8rem;">Variável 1</p>
+    <h2 class="h-title reveal d2">O sol manda energia: a Irradiância</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1.2rem; align-items: start; gap: 1.5rem;">
+      <div style="display: flex; flex-direction: column; gap: 0.7rem;">
+        <p class="body-md">O sol emite energia que chega à superfície da usina. O sensor instalado no campo mede essa energia a cada 5 minutos e envia via <strong>SCADA</strong> para o banco de dados.</p>
+
+        <div class="card card-accent-amber">
+          <div style="display: flex; align-items: baseline; gap: 8px;">
+            <div style="font-family: var(--heading); font-size: 1.8rem; font-weight: 800; color: var(--amber);">W/m²</div>
+            <div class="body-sm">Watts por metro quadrado</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding: 0.8rem 1rem;">
+          <div class="body-sm" style="font-weight: 600; color: var(--secondary); margin-bottom: 8px; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px;">Sensor — Piranômetro</div>
+          <div style="display: flex; flex-direction: column; gap: 5px; font-size: 0.8rem;">
+            <div style="display: flex; gap: 6px;"><span style="color: var(--amber);">▸</span> <span>Posicionado no plano dos painéis (POA — <em>Plane of Array</em>)</span></div>
+            <div style="display: flex; gap: 6px;"><span style="color: var(--amber);">▸</span> <span>Leitura a cada <strong>5 minutos</strong> via telemetria SCADA</span></div>
+            <div style="display: flex; gap: 6px;"><span style="color: var(--amber);">▸</span> <span>Valores enviados ao banco relacional em tempo real</span></div>
+            <div style="display: flex; gap: 6px;"><span style="color: var(--amber);">▸</span> <span>Coluna no CSV: <span class="mono" style="color: var(--amber);">irradiance</span></span></div>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 8px;">
+          <div class="card" style="flex: 1; padding: 0.6rem 0.8rem; text-align: center;">
+            <div class="body-sm" style="color: var(--muted); font-size: 10px; margin-bottom: 2px;">Dia nublado</div>
+            <div class="mono" style="font-weight: 700; color: var(--secondary);">~200</div>
+          </div>
+          <div class="card" style="flex: 1; padding: 0.6rem 0.8rem; text-align: center;">
+            <div class="body-sm" style="color: var(--muted); font-size: 10px; margin-bottom: 2px;">Manhã clara</div>
+            <div class="mono" style="font-weight: 700; color: var(--secondary);">~500</div>
+          </div>
+          <div class="card" style="flex: 1; padding: 0.6rem 0.8rem; text-align: center; background: var(--amber-lt); border-color: rgba(217,119,6,0.2);">
+            <div class="body-sm" style="color: var(--muted); font-size: 10px; margin-bottom: 2px;">Pico (12:00)</div>
+            <div class="mono" style="font-weight: 700; color: var(--amber);">1004</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="reveal-scale d5">
+        <div id="chart-irrad" style="height: 260px; border-radius: 10px; overflow: hidden; background: var(--white); border: 1px solid var(--border);"></div>
+        <p class="body-sm" style="text-align: center; margin-top: 6px; color: var(--muted);">Irradiância ao longo do dia — 01/01/2025</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 4 — PAINÉIS + INVERSORES
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s4">
+  <div class="slide-inner">
+    <p class="chip chip-green reveal d1" style="margin-bottom: 1rem;">Variável 2</p>
+    <h2 class="h-title reveal d2">Da irradiância à potência: o inversor</h2>
+    <div class="divider reveal d3"></div>
+
+    <!-- Fluxo físico até a variável que entra na integral -->
+    <div class="solar-chain reveal d4">
+
+      <div class="solar-step">
+        <div class="flow-node">
+          <span class="icon">☀️</span>
+          <span class="label">Sol</span>
+        </div>
+        <p>Fonte de radiação. O piranômetro mede quanto chega no plano dos módulos.</p>
+        <div class="step-meta">
+          <span class="meta-pill">G(t)</span>
+          <span class="meta-pill">1004,79 W/m²</span>
+        </div>
+      </div>
+
+      <span class="flow-arrow" style="margin-top: 22px;">→</span>
+
+      <div class="solar-step">
+        <div class="flow-node">
+          <span class="icon">🟦</span>
+          <span class="label">Módulos</span>
+        </div>
+        <p>Células fotovoltaicas convertem luz em eletricidade contínua.</p>
+        <div class="step-meta">
+          <span class="meta-pill">entrada: W/m²</span>
+          <span class="meta-pill">saída: CC</span>
+        </div>
+      </div>
+
+      <span class="flow-arrow" style="margin-top: 22px;">→</span>
+
+      <div class="solar-step">
+        <div class="flow-node">
+          <span class="icon">▦</span>
+          <span class="label">Strings</span>
+        </div>
+        <p>Módulos ligados em série somam tensão e agrupam a produção do campo.</p>
+        <div class="step-meta">
+          <span class="meta-pill">fileiras</span>
+          <span class="meta-pill">CC agrupada</span>
+        </div>
+      </div>
+
+      <span class="flow-arrow" style="margin-top: 22px;">→</span>
+
+      <div class="solar-step">
+        <div class="flow-node highlight">
+          <span class="icon">⚡</span>
+          <span class="label">Inversor</span>
+        </div>
+        <p>Converte CC em CA, registra a potência e impõe o limite físico.</p>
+        <div class="step-meta">
+          <span class="meta-pill">active_power</span>
+          <span class="meta-pill">253 kW teto</span>
+        </div>
+      </div>
+
+      <span class="flow-arrow" style="margin-top: 22px;">→</span>
+
+      <div class="solar-step">
+        <div class="flow-node">
+          <span class="icon">🔌</span>
+          <span class="label">Rede elétrica</span>
+        </div>
+        <p>Recebe energia em CA. A potência acumulada no tempo vira kWh.</p>
+        <div class="step-meta">
+          <span class="meta-pill">CA</span>
+          <span class="meta-pill">2222,14 kWh</span>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="process-lane reveal d5">
+      <div class="lane-card" style="border-left: 3px solid var(--amber);">
+        <div class="lane-title" style="color: var(--amber);">Entradas que chegam ao cálculo</div>
+        <ul>
+          <li><span><strong>Irradiância</strong>: coluna <span class="mono">irradiance</span>, em W/m².</span></li>
+          <li><span><strong>Tempo</strong>: uma leitura a cada 5 min.</span></li>
+          <li><span><strong>Exemplo real</strong>: 12:00 → 1004,79 W/m².</span></li>
+        </ul>
+      </div>
+      <div class="lane-card" style="border-left: 3px solid var(--blue);">
+        <div class="lane-title" style="color: var(--blue);">O que o inversor faz</div>
+        <ul>
+          <li><span>Converte <strong>corrente contínua</strong> dos módulos em <strong>corrente alternada</strong>.</span></li>
+          <li><span>Salva <span class="mono">active_power</span>: potência real em kW.</span></li>
+          <li><span>Exemplo: 252,97 kW às 12:00.</span></li>
+        </ul>
+      </div>
+      <div class="lane-card" style="border-left: 3px solid var(--red);">
+        <div class="lane-title" style="color: var(--red);">Onde nasce o clipping</div>
+        <ul>
+          <li><span>O inversor tem capacidade nominal de <strong>253 kW</strong>.</span></li>
+          <li><span>Se o sol permitir mais do que isso, a curva real vira um platô.</span></li>
+          <li><span>Essa diferença vira a área vermelha integrada depois.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 5 — AS VARIÁVEIS / CSV
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s5">
+  <div class="slide-inner">
+    <p class="chip chip-slate reveal d1" style="margin-bottom: 1rem;">Os Dados</p>
+    <h2 class="h-title reveal d2">O que o sensor registra: <span class="mono" style="font-size: 0.85em; color: var(--blue);">dados_power.csv</span></h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1rem; gap: 1.2rem; align-items: start;">
+      <div>
+        <table class="csv-table">
+          <thead>
+            <tr>
+              <th style="color: var(--blue);">date_time</th>
+              <th style="color: var(--green);">active_power</th>
+              <th style="color: var(--amber);">irradiance</th>
+              <th>status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="hi-blue">2025-01-01 06:00</td><td class="hi-green">65.96</td><td class="hi-amber">239.35</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 07:00</td><td class="hi-green">100.00</td><td class="hi-amber">362.64</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 08:00</td><td class="hi-green">145.94</td><td class="hi-amber">529.45</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 09:00</td><td class="hi-green">197.14</td><td class="hi-amber">715.46</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 10:00</td><td class="hi-green">245.05</td><td class="hi-amber">889.20</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr style="background: rgba(220,38,38,0.05);"><td class="hi-blue">2025-01-01 11:00</td><td style="color:var(--red);font-weight:700;">253.00</td><td style="color:var(--red);font-weight:700;">965.12</td><td><span style="background:var(--red-lt);color:var(--red);border-radius:4px;padding:2px 6px;font-size:0.7em;font-weight:700;">CLIP</span></td></tr>
+            <tr style="background: rgba(220,38,38,0.08);"><td class="hi-blue">2025-01-01 12:00</td><td style="color:var(--red);font-weight:700;">252.97</td><td style="color:var(--red);font-weight:700;">1004.79</td><td><span style="background:var(--red-lt);color:var(--red);border-radius:4px;padding:2px 6px;font-size:0.7em;font-weight:700;">CLIP</span></td></tr>
+            <tr style="background: rgba(220,38,38,0.05);"><td class="hi-blue">2025-01-01 13:00</td><td style="color:var(--red);font-weight:700;">253.04</td><td style="color:var(--red);font-weight:700;">973.35</td><td><span style="background:var(--red-lt);color:var(--red);border-radius:4px;padding:2px 6px;font-size:0.7em;font-weight:700;">CLIP</span></td></tr>
+            <tr><td class="hi-blue">2025-01-01 14:00</td><td class="hi-green">234.25</td><td class="hi-amber">849.94</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 15:00</td><td class="hi-green">187.41</td><td class="hi-amber">680.21</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 16:00</td><td class="hi-green">147.59</td><td class="hi-amber">535.12</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 17:00</td><td class="hi-green">98.46</td><td class="hi-amber">357.31</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+            <tr><td class="hi-blue">2025-01-01 18:00</td><td class="hi-green">64.84</td><td class="hi-amber">235.29</td><td style="color:var(--muted);font-size:0.75em;">—</td></tr>
+          </tbody>
+        </table>
+        <p class="body-sm" style="margin-top: 6px; color: var(--muted);">135.135 linhas no total — 10 inversores × 91 dias × 148 leituras/dia</p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.7rem;">
+        <div class="card" style="background: var(--red-lt); border: 1px solid rgba(220,38,38,0.2);">
+          <div class="body-sm" style="font-weight: 700; color: var(--red); margin-bottom: 6px;">⚠ Janela de clipping destacada</div>
+          <p class="body-sm">Entre 11:00 e 13:00 a irradiância supera a régua de <strong>936,7 W/m²</strong>. O inversor trava em 253 kW enquanto o sol empurra mais. Essa é a janela que a integral calcula.</p>
+        </div>
+        <div class="card card-accent-blue">
+          <div class="body-sm" style="font-weight: 600; margin-bottom: 6px;">3 colunas que importam:</div>
+          <div style="display: flex; flex-direction: column; gap: 5px; font-size: 0.8rem;">
+            <div style="padding: 5px 8px; background: var(--blue-lt); border-radius: 6px;"><span class="mono" style="color:var(--blue);">date_time</span> → quando (5 min)</div>
+            <div style="padding: 5px 8px; background: var(--green-lt); border-radius: 6px;"><span class="mono" style="color:var(--green);">active_power</span> → kW gerados</div>
+            <div style="padding: 5px 8px; background: var(--amber-lt); border-radius: 6px;"><span class="mono" style="color:var(--amber);">irradiance</span> → W/m² do sensor</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="body-sm" style="font-weight: 600; margin-bottom: 4px;">Também disponível:</div>
+          <p class="body-sm" style="color: var(--secondary);">
+            <span class="mono">relacao_skid.csv</span> — mapeamento de cada inversor para seu Skid (grupo físico de 5 inversores)
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 6 — O CLIPPING
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s6">
+  <div class="slide-inner">
+    <p class="chip chip-slate reveal d1" style="margin-bottom: 1rem;">O Fenômeno</p>
+    <h2 class="h-title reveal d2">O Clipping — quando o sol gera demais</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1.2rem; align-items: start; gap: 1.5rem;">
+      <div>
+        <p class="body-md" style="margin-bottom: 0.8rem;">
+          No pico solar, os painéis conseguiriam gerar mais do que o teto do inversor (253 kW). O inversor <strong>corta a saída no limite</strong> — esse corte é o <strong>clipping</strong>.
+        </p>
+        <div id="chart-clipping" style="height: 220px; border-radius: 10px; border: 1px solid var(--border); background: var(--white);"></div>
+        <p class="body-sm" style="margin-top: 0.5rem;">
+          A <strong style="color: var(--red);">área vermelha</strong> entre curva teórica e o platô = energia que a usina <em>deixou de faturar</em>.
+        </p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="card card-accent-red">
+          <div class="body-sm" style="color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-size: 10px; font-weight: 600; margin-bottom: 6px;">Dia 01/01/2025 — Inversor 01</div>
+          <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+            <div>
+              <div style="font-family: var(--heading); font-size: 1.6rem; font-weight: 800; color: var(--text);">43,25 kWh</div>
+              <div class="body-sm" style="color: var(--red); font-weight: 600;">energia perdida por clipping</div>
+            </div>
+            <div style="text-align: right;">
+              <div style="font-family: var(--heading); font-size: 1.2rem; font-weight: 700; color: var(--secondary);">2.222 kWh</div>
+              <div class="body-sm">energia gerada</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cálculo passo a passo -->
+        <div class="card" style="padding: 0.9rem;">
+          <div class="body-sm" style="font-weight: 700; color: var(--text); margin-bottom: 10px;">Como o excedente vira energia perdida — às 12:00:</div>
+
+          <!-- Passo 1 -->
+          <div style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px;">
+            <div style="background: var(--amber-lt); color: var(--amber); border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-top: 1px;">1</div>
+            <div>
+              <div class="body-sm" style="color: var(--secondary); margin-bottom: 2px;">Sol mandou mais do que o inversor aguenta</div>
+              <div class="mono" style="font-size: 0.78rem; background: #F8FAFC; padding: 4px 8px; border-radius: 5px; display: inline-block;">
+                1004,79 − 936,7 = <strong style="color: var(--red);">68,09 W/m²</strong> a mais
+              </div>
+            </div>
+          </div>
+
+          <!-- Passo 2 -->
+          <div style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px;">
+            <div style="background: var(--blue-lt); color: var(--blue); border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-top: 1px;">2</div>
+            <div>
+              <div class="body-sm" style="color: var(--secondary); margin-bottom: 2px;">Para cada W/m² de irradiância, o inversor gera 0,270 kW</div>
+              <div class="mono" style="font-size: 0.78rem; background: #F8FAFC; padding: 4px 8px; border-radius: 5px; display: inline-block;">
+                253 kW ÷ 936,7 = <strong style="color: var(--blue);">0,270 kW por W/m²</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Passo 3 -->
+          <div style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px;">
+            <div style="background: var(--red-lt); color: var(--red); border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-top: 1px;">3</div>
+            <div>
+              <div class="body-sm" style="color: var(--secondary); margin-bottom: 2px;">Potência que o inversor não conseguiu entregar</div>
+              <div class="mono" style="font-size: 0.78rem; background: #F8FAFC; padding: 4px 8px; border-radius: 5px; display: inline-block;">
+                68,09 × 0,270 = <strong style="color: var(--red);">18,4 kW</strong> perdidos
+              </div>
+            </div>
+          </div>
+
+          <!-- Passo 4 -->
+          <div style="display: flex; gap: 8px; align-items: flex-start;">
+            <div style="background: var(--red-lt); color: var(--red); border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-top: 1px;">4</div>
+            <div>
+              <div class="body-sm" style="color: var(--secondary); margin-bottom: 2px;">Esses 18,4 kW ficaram perdidos durante 5 minutos</div>
+              <div class="mono" style="font-size: 0.78rem; background: var(--red-lt); padding: 4px 8px; border-radius: 5px; display: inline-block; border: 1px solid rgba(220,38,38,0.15);">
+                18,4 kW × (5÷60) h = <strong style="color: var(--red);">1,53 kWh</strong> neste instante
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted);">
+            Repete para cada leitura do dia → soma tudo → <strong style="color: var(--red);">43,25 kWh</strong> perdidos
+          </div>
+        </div>
+
+        <div class="card card-accent-blue" style="padding: 0.8rem;">
+          <p class="body-sm" style="color: var(--blue); font-weight: 600;">Escala:</p>
+          <p class="body-sm" style="margin-top: 3px;">10 inversores × 90 dias = centenas de MWh perdidos por ano.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 7 — ENERGIA = INTEGRAL
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s7">
+  <div class="slide-inner">
+    <p class="chip chip-blue reveal d1" style="margin-bottom: 1rem;">A Matemática</p>
+    <h2 class="h-title reveal d2">A integral entra em duas contas</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1rem; align-items: start; gap: 1.5rem;">
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="card card-accent-blue" style="padding: 0.9rem 1.2rem;">
+          <p class="body-sm" style="margin-bottom: 0.4rem;"><strong>Potência</strong> é instantânea: o que o inversor está entregando agora, em kW.</p>
+          <p class="body-sm"><strong>Energia</strong> é potência acumulada no tempo. No gráfico, isso vira área.</p>
+        </div>
+
+        <div class="integral-pair">
+          <div class="integral-card" style="border-left: 3px solid var(--green);">
+            <div class="tag" style="color: var(--green);">Energia gerada</div>
+            <p class="body-sm">Integra a curva real registrada pelo inversor:</p>
+            <div style="text-align: center; margin-top: 0.35rem;">
+              $$E_{gerada}=\int P_{real}(t)\,dt$$
+            </div>
+          </div>
+          <div class="integral-card" style="border-left: 3px solid var(--red);">
+            <div class="tag" style="color: var(--red);">Clipping</div>
+            <p class="body-sm">Integra a potência que ficou acima do teto:</p>
+            <div style="text-align: center; margin-top: 0.35rem;">
+              $$E_{clip}=\int P_{perdida}(t)\,dt$$
+            </div>
+          </div>
+        </div>
+
+        <div id="chart-integral" style="height: 160px; border-radius: 10px; border: 1px solid var(--border); background: var(--white);"></div>
+        <p class="body-sm" style="color: var(--muted); text-align: center; font-size: 0.75rem;">Área verde = energia gerada · Área vermelha = perda por clipping</p>
+
+        <div class="card card-accent-red" style="padding: 0.8rem;">
+          <p class="body-sm"><strong>Ideia central:</strong> o clipping não é um ponto isolado. É uma perda acumulada em vários instantes do dia, por isso precisamos somar área ao longo do tempo.</p>
+        </div>
+      </div>
+
+      <div class="card reveal-scale d5" style="padding: 1.2rem;">
+        <div class="body-sm" style="font-weight: 600; margin-bottom: 0.8rem;">No código isso vira integração numérica</div>
+        <p class="body-sm" style="margin-bottom: 0.8rem;">Os sensores não entregam uma função perfeita. Eles entregam pontos: uma leitura a cada 5 minutos.</p>
+        <div class="card" style="background: #F8FAFC; padding: 0.8rem; margin-bottom: 0.8rem;">
+          <div class="body-sm" style="font-weight: 600; color: var(--blue); margin-bottom: 4px;">Δt = 5 min = 5/60 h ≈ 0,0833 h</div>
+          <div class="body-sm">Cada fatia transforma kW em kWh</div>
+        </div>
+        <div class="formula-box" style="padding: 0.75rem 1rem; margin-bottom: 0.8rem;">
+          $$\text{energia} \approx \sum \text{potência} \times \Delta t$$
+        </div>
+        <p class="body-sm">Na demo, vamos trocar a forma dessas fatias e ver como a aproximação muda.</p>
+        <div style="margin-top: 0.8rem; display: flex; flex-wrap: wrap; gap: 6px;">
+          <span class="chip chip-slate">Riemann</span>
+          <span class="chip chip-blue">Trapézios</span>
+          <span class="chip" style="background: #F5F3FF; color: #7C3AED; border: 1px solid rgba(124,58,237,0.2);">Simpson</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 7B — LÓGICA DOS MÉTODOS
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s7-methods">
+  <div class="slide-inner">
+    <p class="chip chip-blue reveal d1" style="margin-bottom: 0.8rem;">Da fórmula à soma</p>
+    <h2 class="h-title reveal d2">Antes do código: que área estamos somando?</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="math-bridge reveal d4" style="margin-top: 0.8rem;">
+      <div class="math-step">
+        <div class="kicker">1. Dados</div>
+        <div class="title">A curva vem em pontos</div>
+        <p>O inversor não entrega uma função contínua. Ele entrega leituras: potência em kW, uma a cada 5 minutos.</p>
+        <div class="formula-mini">\((t_i,\;P_i),\quad \Delta t=\frac{5}{60}h\)</div>
+      </div>
+      <div class="math-step">
+        <div class="kicker">2. Área</div>
+        <div class="title">Cada intervalo vira uma fatia</div>
+        <p>A energia de uma fatia é a potência escolhida multiplicada pelo tempo. Isso transforma kW em kWh.</p>
+        <div class="formula-mini">\(E_i \approx P_i \cdot \Delta t\)</div>
+      </div>
+      <div class="math-step">
+        <div class="kicker">3. Acúmulo</div>
+        <div class="title">A integral vira soma</div>
+        <p>O total do dia é a soma de todas as fatias. O método muda apenas o jeito de escolher a altura de cada fatia.</p>
+        <div class="formula-mini">\(E_{dia}\approx\sum E_i\)</div>
+      </div>
+    </div>
+
+    <div class="grid-2 reveal d5" style="margin-top: 0.8rem; gap: 0.95rem; align-items: stretch;">
+      <div class="card card-accent-green" style="padding: 0.8rem; display: flex; flex-direction: column; gap: 0.65rem;">
+        <div>
+          <div class="body-sm" style="font-weight: 800; color: var(--green); margin-bottom: 0.2rem;">Três formas de aproximar a área</div>
+          <p class="body-sm" style="color: var(--muted);">Todas calculam energia. A diferença é a geometria usada entre dois pontos consecutivos.</p>
+        </div>
+        <div class="equation-stack">
+          <div class="equation-row">
+            <code>Esquerda: Δt·(P0+...+P(N-1))</code>
+            <span>usa o início do intervalo; bom para mostrar o conceito de retângulos.</span>
+          </div>
+          <div class="equation-row">
+            <code>Direita: Δt·(P1+...+PN)</code>
+            <span>usa o fim do intervalo; compara como a estimativa muda quando a curva sobe ou cai.</span>
+          </div>
+          <div class="equation-row">
+            <code>Trapézio: Δt/2·[P0+2P1+...+PN]</code>
+            <span>faz média entre começo e fim; aproxima melhor uma curva suave de potência.</span>
+          </div>
+        </div>
+        <div class="variable-grid">
+          <div class="variable-pill"><strong>P_i</strong><span>potência medida no instante i</span></div>
+          <div class="variable-pill"><strong>dx</strong><span>mesmo papel de Δt no código</span></div>
+          <div class="variable-pill"><strong>soma</strong><span>acúmulo das alturas escolhidas</span></div>
+          <div class="variable-pill"><strong>kWh</strong><span>resultado depois de multiplicar por horas</span></div>
+        </div>
+      </div>
+
+      <div class="card card-accent-red" style="padding: 0.8rem; display: flex; flex-direction: column; gap: 0.65rem;">
+        <div>
+          <div class="body-sm" style="font-weight: 800; color: var(--red); margin-bottom: 0.2rem;">No clipping, primeiro nasce outra curva</div>
+          <p class="body-sm" style="color: var(--muted);">Não integramos a irradiância diretamente. O sistema transforma o excesso de sol em potência perdida.</p>
+        </div>
+        <div class="equation-stack">
+          <div class="equation-row">
+            <code>G_exc = max(G - G_ref, 0)</code>
+            <span>se o sol não passou da régua, não existe perda naquele instante.</span>
+          </div>
+          <div class="equation-row">
+            <code>P_perdida = G_exc · k</code>
+            <span>converte o excedente de W/m² para kW usando a inclinação da usina.</span>
+          </div>
+          <div class="equation-row">
+            <code>E_clip ≈ Σ P_perdida · Δt</code>
+            <span>a área dessa curva vermelha é a energia cortada pelo inversor.</span>
+          </div>
+        </div>
+        <div class="calc-strip" style="gap: 0.5rem;">
+          <div class="calc-mini" style="padding: 0.6rem;">
+            <div class="label">G_ref</div>
+            <div class="value">936,7</div>
+          </div>
+          <div class="calc-mini" style="padding: 0.6rem;">
+            <div class="label">k</div>
+            <div class="value">0,270</div>
+          </div>
+          <div class="calc-mini" style="padding: 0.6rem;">
+            <div class="label">teto</div>
+            <div class="value">253</div>
+          </div>
+        </div>
+        <p class="body-sm" style="color: var(--muted);">Fala útil: “a integral aparece duas vezes: uma para somar a potência entregue, outra para somar a potência que ficou acima do limite”.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 7C — PRINTS DO CÓDIGO
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s7-code">
+  <div class="slide-inner">
+    <p class="chip chip-slate reveal d1" style="margin-bottom: 1rem;">Do conceito ao software</p>
+    <h2 class="h-title reveal d2">O código que executa a integral</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 0.75rem; gap: 1rem; align-items: start;">
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="card card-accent-green" style="padding: 0.75rem 0.85rem;">
+          <p class="body-sm"><strong>Entrada do cálculo:</strong> <code>valores</code> é a sequência de potências medidas e <code>dx</code> é o intervalo em horas. Aqui, <code>dx = 5/60</code>.</p>
+        </div>
+
+        <div class="method-stack">
+          <div class="method-card">
+            <div class="method-copy">
+              <div class="method-title">Riemann pela esquerda</div>
+              <div class="method-text">Ignora o último ponto e usa o começo de cada intervalo como altura do retângulo.</div>
+              <div class="method-formula">E ≈ dx · Σ y[:-1]</div>
+            </div>
+            <div class="code-shot method-code">
+              <div class="code-shot-bar">
+                <span class="window-dots"><span class="dot-red"></span><span class="dot-amber"></span><span class="dot-green"></span></span>
+                <span>integracao.py</span>
+              </div>
+<pre><span class="kw">def</span> <span class="fn">riemann_esquerda</span>(valores, dx):
+    y = np.array(valores, dtype=float)
+    <span class="cm"># P0, P1, ..., P(N-1)</span>
+    <span class="kw">return</span> float(np.sum(y[:-<span class="num">1</span>]) * dx)</pre>
+            </div>
+          </div>
+
+          <div class="method-card">
+            <div class="method-copy">
+              <div class="method-title">Riemann pela direita</div>
+              <div class="method-text">Ignora o primeiro ponto e usa o fim de cada intervalo como altura do retângulo.</div>
+              <div class="method-formula">E ≈ dx · Σ y[1:]</div>
+            </div>
+            <div class="code-shot method-code">
+              <div class="code-shot-bar">
+                <span class="window-dots"><span class="dot-red"></span><span class="dot-amber"></span><span class="dot-green"></span></span>
+                <span>integracao.py</span>
+              </div>
+<pre><span class="kw">def</span> <span class="fn">riemann_direita</span>(valores, dx):
+    y = np.array(valores, dtype=float)
+    <span class="cm"># P1, P2, ..., PN</span>
+    <span class="kw">return</span> float(np.sum(y[<span class="num">1</span>:]) * dx)</pre>
+            </div>
+          </div>
+
+          <div class="method-card">
+            <div class="method-copy">
+              <div class="method-title">Trapézio</div>
+              <div class="method-text">Os pontos internos contam duas vezes porque pertencem a dois trapézios vizinhos.</div>
+              <div class="method-formula">E ≈ dx/2 · [P0 + 2P1 + ... + PN]</div>
+            </div>
+            <div class="code-shot method-code">
+              <div class="code-shot-bar">
+                <span class="window-dots"><span class="dot-red"></span><span class="dot-amber"></span><span class="dot-green"></span></span>
+                <span>integracao.py</span>
+              </div>
+<pre><span class="kw">def</span> <span class="fn">integrar_trapezio</span>(valores, dx):
+    y = np.array(valores, dtype=float)
+    soma = y[<span class="num">0</span>] + <span class="num">2.0</span> * np.sum(y[<span class="num">1</span>:-<span class="num">1</span>]) + y[-<span class="num">1</span>]
+    <span class="kw">return</span> float((dx / <span class="num">2.0</span>) * soma)</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="code-shot">
+          <div class="code-shot-bar">
+            <span class="window-dots"><span class="dot-red"></span><span class="dot-amber"></span><span class="dot-green"></span></span>
+            <span>src/calculos/clipping.py</span>
+          </div>
+<pre>dados[<span class="st">'irradiancia_excedente'</span>] =
+    (dados[<span class="st">'irradiance'</span>] - regua).clip(lower=<span class="num">0</span>)
+
+dados[<span class="st">'potencia_perdida'</span>] =
+    dados[<span class="st">'irradiancia_excedente'</span>] * coef_angular
+
+tempo_horas = <span class="num">5</span> / <span class="num">60.0</span>
+dados[<span class="st">'energia_perdida_kwh'</span>] =
+    dados[<span class="st">'potencia_perdida'</span>] * tempo_horas</pre>
+        </div>
+        <div class="card card-accent-red" style="padding: 0.75rem 0.85rem;">
+          <p class="body-sm"><strong>Clipping:</strong> antes de integrar, o sistema cria uma curva nova. Ela representa só a potência que existiria acima do teto do inversor.</p>
+        </div>
+        <div class="logic-list">
+          <div class="logic-item">
+            <div class="logic-num">1</div>
+            <div><strong>Entrada</strong><span><code>irradiance</code> chega em W/m²; <code>regua</code> marca a irradiância em que o inversor encosta nos 253 kW.</span></div>
+          </div>
+          <div class="logic-item">
+            <div class="logic-num">2</div>
+            <div><strong>Filtro</strong><span><code>.clip(lower=0)</code> impede perda negativa: abaixo da régua, o excedente é zero.</span></div>
+          </div>
+          <div class="logic-item">
+            <div class="logic-num">3</div>
+            <div><strong>Conversão</strong><span><code>coef_angular</code> transforma W/m² excedente em kW que deixaram de ser entregues.</span></div>
+          </div>
+          <div class="logic-item">
+            <div class="logic-num">4</div>
+            <div><strong>Energia</strong><span><code>potencia_perdida × tempo_horas</code> calcula cada fatia. Somar as fatias dá o clipping em kWh.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card reveal d5" style="margin-top: 0.75rem; padding: 0.7rem 0.9rem; background: #F8FAFC;">
+      <p class="body-sm" style="text-align: center;"><strong>Mensagem para a banca:</strong> o código não “descobre” energia diretamente; ele reconstrói a área da curva a partir de pontos medidos.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 7D — CÁLCULO NUMÉRICO DAS INTEGRAIS
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s7-calc">
+  <div class="slide-inner">
+    <p class="chip chip-blue reveal d1" style="margin-bottom: 1rem;">Conta no caso real</p>
+    <h2 class="h-title reveal d2">Como a integral vira kWh no dia 01/01</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1rem; gap: 1.3rem; align-items: stretch;">
+      <div class="card card-accent-green" style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div>
+          <div class="body-sm" style="color: var(--green); font-weight: 700; margin-bottom: 0.35rem;">1. Energia gerada</div>
+          <p class="body-sm">Integra a curva real do inversor: a área verde no gráfico.</p>
+        </div>
+        <div class="formula-box" style="background: var(--green-lt); border-color: var(--green-bd); padding: 0.8rem;">
+          $$E_{gerada}\approx\frac{\Delta t}{2}\left[P_0+2P_1+\ldots+P_N\right]$$
+        </div>
+        <div class="calc-strip">
+          <div class="calc-mini">
+            <div class="label">Pontos</div>
+            <div class="value">151</div>
+          </div>
+          <div class="calc-mini">
+            <div class="label">Δt</div>
+            <div class="value">5/60 h</div>
+          </div>
+          <div class="calc-mini">
+            <div class="label">Resultado</div>
+            <div class="value" style="color: var(--green);">2222,14</div>
+          </div>
+        </div>
+        <p class="body-sm" style="color: var(--muted);">Unidade: kW × h = kWh. É exatamente a energia entregue pelo inversor naquele dia.</p>
+      </div>
+
+      <div class="card card-accent-red" style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div>
+          <div class="body-sm" style="color: var(--red); font-weight: 700; margin-bottom: 0.35rem;">2. Energia perdida por clipping</div>
+          <p class="body-sm">Integra só a potência que ficou entre a curva teórica e o teto.</p>
+        </div>
+        <div class="formula-box" style="background: var(--red-lt); border-color: rgba(220,38,38,0.18); padding: 0.8rem;">
+          $$E_{clip}\approx\sum P_{perdida}(t_i)\cdot\Delta t$$
+        </div>
+        <div class="calc-mini" style="background: #FFF7ED; border-color: rgba(217,119,6,0.22);">
+          <div class="label">Às 12:00</div>
+          <div class="body-sm mono" style="color: var(--text); line-height: 1.8;">
+            G = 1004,79 W/m²<br>
+            G − G<sub>ref</sub> = 68,09 W/m²<br>
+            P<sub>perdida</sub> = 68,09 × 0,270 = 18,4 kW<br>
+            E = 18,4 × 5/60 = <strong style="color: var(--red);">1,53 kWh</strong>
+          </div>
+        </div>
+        <div class="calc-strip">
+          <div class="calc-mini">
+            <div class="label">Régua</div>
+            <div class="value">936,7</div>
+          </div>
+          <div class="calc-mini">
+            <div class="label">Soma do dia</div>
+            <div class="value" style="color: var(--red);">43,25</div>
+          </div>
+          <div class="calc-mini">
+            <div class="label">% da energia</div>
+            <div class="value">1,9%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card reveal d5" style="margin-top: 1rem; padding: 0.75rem 1rem; text-align: center;">
+      <p class="body-sm">Resumo: <strong>uma integral mede o que gerou</strong>; a outra mede <strong>o que poderia ter gerado, mas foi cortado</strong>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 8 — A RÉGUA
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s8">
+  <div class="slide-inner">
+    <p class="chip chip-slate reveal d1" style="margin-bottom: 1rem;">Variável-chave</p>
+    <h2 class="h-title reveal d2">A Régua — G<sub>ref</sub>: onde começa o clipping</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1.5rem; gap: 1.5rem; align-items: start;">
+      <div>
+        <p class="body-md" style="margin-bottom: 1rem;">
+          A régua é a irradiância a partir da qual o inversor satura. Ela não vem do manual — é <strong>calculada dos dados reais</strong>.
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <div class="card" style="padding: 0.7rem 1rem; display: flex; gap: 10px; align-items: flex-start;">
+            <span style="color: var(--blue); font-weight: 700; font-size: 0.9rem; min-width: 20px;">1.</span>
+            <p class="body-sm">Varre o histórico diário de <span class="mono">active_power</span></p>
+          </div>
+          <div class="card" style="padding: 0.7rem 1rem; display: flex; gap: 10px; align-items: flex-start;">
+            <span style="color: var(--blue); font-weight: 700; font-size: 0.9rem; min-width: 20px;">2.</span>
+            <p class="body-sm"><strong>3 leituras consecutivas</strong> ≥ 249,2 kW → saturação confirmada → registra a irradiância daquele instante</p>
+          </div>
+          <div class="card" style="padding: 0.7rem 1rem; display: flex; gap: 10px; align-items: flex-start;">
+            <span style="color: var(--blue); font-weight: 700; font-size: 0.9rem; min-width: 20px;">3.</span>
+            <p class="body-sm">Coleta esses valores ao longo de 30 dias</p>
+          </div>
+          <div class="card" style="padding: 0.7rem 1rem; display: flex; gap: 10px; align-items: flex-start;">
+            <span style="color: var(--blue); font-weight: 700; font-size: 0.9rem; min-width: 20px;">4.</span>
+            <p class="body-sm">Remove outliers via <strong>IQR</strong> e calcula a <strong>mediana</strong></p>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="card card-accent-amber" style="text-align: center; padding: 1.2rem;">
+          <div class="body-sm" style="color: var(--muted); margin-bottom: 4px;">Régua calculada — Inversor 01</div>
+          <div style="font-family: var(--heading); font-size: 2.2rem; font-weight: 800; color: var(--amber);">936,7 W/m²</div>
+        </div>
+
+        <div class="card card-accent-blue">
+          <div class="body-sm" style="font-weight: 600; margin-bottom: 6px;">Como ela entra no cálculo:</div>
+          <div style="text-align: center; margin: 0.5rem 0;">
+            $$k = \frac{P_{nom}}{G_{ref}} = \frac{253}{936{,}7} = 0{,}270 \text{ kW/(W/m}^2)$$
+          </div>
+          <p class="body-sm" style="margin-top: 0.5rem; color: var(--secondary);">Para cada W/m² além da régua, o inversor perde 0,270 kW.</p>
+        </div>
+
+        <div class="card">
+          <div class="body-sm" style="font-weight: 600; margin-bottom: 6px;">Às 12:00 (G = 1004,79 W/m²):</div>
+          <div style="font-size: 0.8rem; display: flex; flex-direction: column; gap: 4px;">
+            <div>Excedente: <span class="mono" style="color: var(--red);">1004,79 − 936,7 = 68,09 W/m²</span></div>
+            <div>P. perdida: <span class="mono" style="color: var(--red);">68,09 × 0,270 = 18,4 kW</span></div>
+            <div>Energia em 5 min: <span class="mono" style="color: var(--red);">18,4 × 5/60 = 1,53 kWh</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 9 — OS 4 MÉTODOS
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s9">
+  <div class="slide-inner">
+    <p class="chip chip-blue reveal d1" style="margin-bottom: 1rem;">Integração Numérica</p>
+    <h2 class="h-title reveal d2">Os 4 métodos para calcular a área</h2>
+    <div class="divider reveal d3"></div>
+
+    <div class="grid-4 reveal d4" style="margin-top: 1.5rem;">
+
+      <div class="card" style="border-top: 3px solid var(--green);">
+        <div style="font-size: 1.5rem; margin-bottom: 6px;">▬▬▬</div>
+        <div class="h-section" style="font-size: 0.95rem; color: var(--green);">Riemann Esquerda</div>
+        <p class="body-sm" style="margin-top: 0.4rem;">Retângulo cuja altura é o valor no <strong>ponto esquerdo</strong> do intervalo.</p>
+        <div style="margin-top: 0.8rem; text-align: center; font-size: 0.75rem;">
+          $$\sum_{i=0}^{N-1} P_i \cdot \Delta t$$
+        </div>
+        <div class="chip chip-slate" style="margin-top: 0.6rem; font-size: 10px;">Erro ∝ Δt</div>
+      </div>
+
+      <div class="card" style="border-top: 3px solid #22C55E;">
+        <div style="font-size: 1.5rem; margin-bottom: 6px;">▬▬▬</div>
+        <div class="h-section" style="font-size: 0.95rem; color: #22C55E;">Riemann Direita</div>
+        <p class="body-sm" style="margin-top: 0.4rem;">Retângulo cuja altura é o valor no <strong>ponto direito</strong> do intervalo.</p>
+        <div style="margin-top: 0.8rem; text-align: center; font-size: 0.75rem;">
+          $$\sum_{i=1}^{N} P_i \cdot \Delta t$$
+        </div>
+        <div class="chip chip-slate" style="margin-top: 0.6rem; font-size: 10px;">Erro ∝ Δt</div>
+      </div>
+
+      <div class="card" style="border-top: 3px solid var(--blue);">
+        <div style="font-size: 1.5rem; margin-bottom: 6px;">╱╲╱╲</div>
+        <div class="h-section" style="font-size: 0.95rem; color: var(--blue);">Trapézios</div>
+        <p class="body-sm" style="margin-top: 0.4rem;">Reta conectando pontos consecutivos. Média de Riemann Esq + Dir.</p>
+        <div style="margin-top: 0.8rem; text-align: center; font-size: 0.75rem;">
+          $$\frac{\Delta t}{2}\sum (P_i + P_{i+1})$$
+        </div>
+        <div class="chip chip-blue" style="margin-top: 0.6rem; font-size: 10px;">Erro ∝ Δt²</div>
+      </div>
+
+      <div class="card" style="border-top: 3px solid #7C3AED;">
+        <div style="font-size: 1.5rem; margin-bottom: 6px;">⌢⌢⌢</div>
+        <div class="h-section" style="font-size: 0.95rem; color: #7C3AED;">Simpson 1/3</div>
+        <p class="body-sm" style="margin-top: 0.4rem;"><strong>Parábola</strong> por 3 pontos consecutivos. Coef. 1, 4, 2, 4, 1.</p>
+        <div style="margin-top: 0.8rem; text-align: center; font-size: 0.75rem;">
+          $$\frac{\Delta t}{3}[P_0 + 4P_1 + \ldots + P_N]$$
+        </div>
+        <div class="chip" style="background: #F5F3FF; color: #7C3AED; border: 1px solid rgba(124,58,237,0.2); margin-top: 0.6rem; font-size: 10px;">Erro ∝ Δt⁴</div>
+      </div>
+    </div>
+
+    <div class="card reveal d5" style="margin-top: 1.2rem; background: var(--blue-lt); border-color: var(--blue-bd);">
+      <div style="display: grid; grid-template-columns: repeat(5,1fr); gap: 0; text-align: center; font-size: 0.8rem;">
+        <div style="font-weight: 600; color: var(--secondary); padding: 0.4rem;">Método</div>
+        <div style="font-weight: 600; color: var(--secondary); padding: 0.4rem;">Riemann Esq.</div>
+        <div style="font-weight: 600; color: var(--secondary); padding: 0.4rem;">Riemann Dir.</div>
+        <div style="font-weight: 600; color: var(--secondary); padding: 0.4rem;">Trapézios</div>
+        <div style="font-weight: 600; color: var(--secondary); padding: 0.4rem;">Simpson</div>
+        <div style="color: var(--secondary); padding: 0.3rem; border-top: 1px solid var(--border);">Δt = 60 min</div>
+        <div style="color: var(--green); font-weight: 700; padding: 0.3rem; border-top: 1px solid var(--border);">2180,81</div>
+        <div style="color: var(--green); font-weight: 700; padding: 0.3rem; border-top: 1px solid var(--border);">2179,68</div>
+        <div style="color: var(--blue); font-weight: 700; padding: 0.3rem; border-top: 1px solid var(--border);">2180,24</div>
+        <div style="color: #7C3AED; font-weight: 700; padding: 0.3rem; border-top: 1px solid var(--border);">2179,51</div>
+        <div style="color: var(--secondary); padding: 0.3rem; border-top: 1px solid var(--border);">Referência (5 min)</div>
+        <div style="grid-column: span 4; color: var(--text); font-weight: 700; padding: 0.3rem; border-top: 1px solid var(--border);">2222,14 kWh</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 10 — DEMO
+     ══════════════════════════════════════ -->
+<section class="slide slide-section" id="s10">
+  <div class="slide-inner" style="text-align: center;">
+    <div class="reveal d1">
+      <div style="font-size: 3.5rem; margin-bottom: 1rem;">💻</div>
+      <h2 class="h-display" style="color: white;">Demo ao vivo</h2>
+      <p class="body-lg" style="margin-top: 0.8rem;">Lab de Cálculo 1 — Dashboard</p>
+    </div>
+    <div class="reveal d3" style="margin-top: 2rem; display: flex; flex-direction: column; gap: 0.6rem; align-items: center;">
+      <div style="background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.2); border-radius: 8px; padding: 0.6rem 1.4rem; color: white; font-family: var(--mono); font-size: 0.9rem;">
+        http://localhost:8080/sistema_web/
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 0.5rem;">
+        <span style="background: rgba(255,255,255,0.15); color: white; border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">Aba: Lab de Cálculo 1</span>
+        <span style="background: rgba(255,255,255,0.15); color: white; border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">Δt: 60 min → 5 min</span>
+        <span style="background: rgba(255,255,255,0.15); color: white; border-radius: 6px; padding: 4px 12px; font-size: 0.8rem;">Todos os 4 métodos</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 11 — CONCLUSÃO
+     ══════════════════════════════════════ -->
+<section class="slide slide-light" id="s11">
+  <div class="slide-inner">
+    <p class="chip chip-green reveal d1" style="margin-bottom: 1rem;">Conclusão</p>
+    <h2 class="h-title reveal d2">O Cálculo está em todo lugar</h2>
+    <div class="divider reveal d3" style="background: var(--green);"></div>
+
+    <div class="grid-2 reveal d4" style="margin-top: 1.5rem; gap: 1.5rem; align-items: center;">
+      <div style="display: flex; flex-direction: column; gap: 0.8rem;">
+        <div class="card card-accent-green">
+          <p class="body-md"><strong>O clipping não é um problema de engenharia apenas</strong> — é um problema matemático de calcular a área entre duas curvas.</p>
+        </div>
+        <div class="card card-accent-blue">
+          <p class="body-md">A <strong>Integral Definida</strong> é a ferramenta que transforma uma série temporal de potência em energia — em kWh que aparecem na fatura.</p>
+        </div>
+        <div class="card card-accent-amber">
+          <p class="body-md">A escolha do <strong>método de integração</strong> afeta a precisão do relatório — uma usina com 10 inversores e 30 dias tem 135 mil pontos para integrar.</p>
+        </div>
+      </div>
+
+      <div class="card reveal-scale d5" style="padding: 1.5rem; text-align: center;">
+        <div style="font-size: 2.8rem; font-family: var(--heading); font-weight: 800; color: var(--blue); margin-bottom: 0.3rem;">
+          $$E = \int_{t_1}^{t_2} P(t)\, dt$$
+        </div>
+        <div style="height: 1px; background: var(--border); margin: 1rem 0;"></div>
+        <div style="display: flex; justify-content: space-around; font-size: 0.8rem;">
+          <div style="text-align: center;">
+            <div style="font-family: var(--heading); font-size: 1.3rem; font-weight: 700; color: var(--green);">2.222</div>
+            <div style="color: var(--muted);">kWh gerados</div>
+          </div>
+          <div style="text-align: center;">
+            <div style="font-family: var(--heading); font-size: 1.3rem; font-weight: 700; color: var(--red);">43,25</div>
+            <div style="color: var(--muted);">kWh perdidos</div>
+          </div>
+          <div style="text-align: center;">
+            <div style="font-family: var(--heading); font-size: 1.3rem; font-weight: 700; color: var(--amber);">936,7</div>
+            <div style="color: var(--muted);">W/m² régua</div>
+          </div>
+        </div>
+        <div style="margin-top: 0.8rem;" class="body-sm">dados reais — 01/01/2025</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SCRIPTS
+     ══════════════════════════════════════ -->
+<script>
+  const slides = document.querySelectorAll('.slide');
+  const nav    = document.getElementById('nav');
+  const prog   = document.getElementById('progress');
+  const numEl  = document.getElementById('slide-num');
+  let cur = 0;
+
+  // Build nav dots
+  slides.forEach((_, i) => {
+    const d = document.createElement('button');
+    d.className = 'nav-dot' + (i === 0 ? ' active' : '');
+    d.setAttribute('aria-label', `Slide ${i + 1}`);
+    d.onclick = () => goTo(i);
+    nav.appendChild(d);
+  });
+
+  function goTo(i, behavior = 'smooth') {
+    if (i < 0 || i >= slides.length) return;
+    cur = i;
+    slides[i].scrollIntoView({ behavior });
+    if (slides[i].id) history.replaceState(null, '', `#${slides[i].id}`);
+    updateUI();
+    triggerReveal(i);
+  }
+
+  function updateUI() {
+    document.querySelectorAll('.nav-dot').forEach((d, i) => {
+      d.classList.toggle('active', i === cur);
+    });
+    prog.style.width = ((cur + 1) / slides.length * 100) + '%';
+    numEl.textContent = `${cur + 1} / ${slides.length}`;
+  }
+
+  function triggerReveal(idx) {
+    const s = slides[idx];
+    s.querySelectorAll('.reveal, .reveal-left, .reveal-scale').forEach((el, i) => {
+      setTimeout(() => el.classList.add('in'), i * 80);
+    });
+  }
+
+  // Keyboard
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight', 'ArrowDown', ' '].includes(e.key)) { e.preventDefault(); goTo(cur + 1); }
+    if (['ArrowLeft', 'ArrowUp'].includes(e.key))         { e.preventDefault(); goTo(cur - 1); }
+    if (e.key === 'Home') { e.preventDefault(); goTo(0); }
+    if (e.key === 'End')  { e.preventDefault(); goTo(slides.length - 1); }
+  });
+
+  // Touch
+  let ty = 0;
+  document.addEventListener('touchstart', e => { ty = e.touches[0].clientY; });
+  document.addEventListener('touchend', e => {
+    const d = ty - e.changedTouches[0].clientY;
+    if (Math.abs(d) > 50) goTo(cur + (d > 0 ? 1 : -1));
+  });
+
+  // IntersectionObserver
+  const obs = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        cur = Array.from(slides).indexOf(e.target);
+        updateUI();
+        triggerReveal(cur);
+      }
+    });
+  }, { threshold: 0.5 });
+
+  slides.forEach(s => obs.observe(s));
+
+  // Init
+  const initialHash = window.location.hash.replace('#', '');
+  const initialIdx = initialHash
+    ? Array.from(slides).findIndex(s => s.id === initialHash)
+    : -1;
+  if (initialIdx >= 0) {
+    goTo(initialIdx, 'auto');
+  } else {
+    updateUI();
+    triggerReveal(0);
+  }
+
+  // ── DADOS REAIS DO INVERSOR 01 — 01/01/2025 ──────────────────────────────
+  const TIMES  = ["06:00","06:30","07:00","07:30","08:00","08:30","09:00","09:30","10:00","10:30","11:00","11:30","12:00","12:30","13:00","13:30","14:00","14:30","15:00","15:30","16:00","16:30","17:00","17:30","18:00","18:30"];
+  const POWERS = [66.0,83.5,100.0,125.9,145.9,167.9,197.1,215.7,245.0,253.1,253.0,253.1,253.0,253.0,253.0,252.9,234.3,219.2,187.4,173.4,147.6,127.1,98.5,82.5,64.8,50.9];
+  const IRADS  = [239.3,303.0,362.6,456.7,529.5,609.1,715.5,782.5,889.2,948.6,965.1,1054.3,1004.8,1025.0,973.4,953.0,849.9,795.6,680.2,629.4,535.1,461.1,357.3,299.4,235.3,184.5];
+  const REGUA  = 936.7;
+  const K      = 253 / REGUA;
+  const THEO   = IRADS.map(g => parseFloat((K * g).toFixed(1)));
+  const LOST   = THEO.map((t,i) => t > 253 ? parseFloat((t - 253).toFixed(1)) : 0);
+
+  const BASE_OPT = {
+    grid: { left: 36, right: 10, top: 18, bottom: 26 },
+    tooltip: { trigger: 'axis', backgroundColor: '#fff', borderColor: '#E2E8F0', borderWidth: 1, textStyle: { color: '#1E293B', fontSize: 11 } },
+    xAxis: { type: 'category', data: TIMES, axisLabel: { color: '#94A3B8', fontSize: 9 }, axisLine: { lineStyle: { color: '#E2E8F0' } }, axisTick: { show: false } },
+    yAxis: { type: 'value', axisLabel: { color: '#94A3B8', fontSize: 9 }, splitLine: { lineStyle: { color: '#E8ECF2' } }, axisLine: { show: false }, axisTick: { show: false } }
+  };
+
+  // Gráfico 1 — Irradiância (slide 3)
+  function initChartIrrad() {
+    const el = document.getElementById('chart-irrad');
+    if (!el || el._ready) return; el._ready = true;
+    const c = echarts.init(el);
+    c.setOption({ ...BASE_OPT,
+      yAxis: { ...BASE_OPT.yAxis, max: 1200, name: 'W/m²', nameTextStyle: { color: '#94A3B8', fontSize: 9 } },
+      series: [{
+        type: 'line', data: IRADS, smooth: true, symbol: 'none',
+        lineStyle: { color: '#D97706', width: 2.5 },
+        areaStyle: { color: { type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:'rgba(217,119,6,0.22)'},{offset:1,color:'rgba(217,119,6,0.02)'}] }},
+        markLine: { silent:true, symbol:'none', data:[{ yAxis: REGUA, lineStyle:{color:'#475569',type:'dashed',width:1.5}, label:{formatter:'Régua  936,7',color:'#475569',fontSize:9} }] }
+      }]
+    });
+    window.addEventListener('resize', () => c.resize());
+  }
+
+  // Gráfico 2 — Clipping (slide 6)
+  function initChartClipping() {
+    const el = document.getElementById('chart-clipping');
+    if (!el || el._ready) return; el._ready = true;
+    const c = echarts.init(el);
+    c.setOption({ ...BASE_OPT,
+      legend: { top: 2, right: 4, textStyle:{color:'#64748B',fontSize:10}, icon:'roundRect', itemWidth:10, itemHeight:5 },
+      yAxis: { ...BASE_OPT.yAxis, max: 300, name:'kW', nameTextStyle:{color:'#94A3B8',fontSize:9} },
+      series: [
+        { name:'Potência real', type:'line', data:POWERS, smooth:false, symbol:'none', color:'#16A34A', lineStyle:{width:2.5},
+          areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:'rgba(22,163,74,0.18)'},{offset:1,color:'rgba(22,163,74,0.02)'}]}} },
+        { name:'Potência teórica', type:'line', data:THEO, smooth:false, symbol:'none', color:'#3B82F6', lineStyle:{type:'dashed',width:1.5} },
+        { name:'Clipping', type:'bar', data:LOST, color:'rgba(220,38,38,0.55)', barWidth:'95%',
+          markLine:{silent:true,symbol:'none',data:[{yAxis:253,lineStyle:{color:'#DC2626',type:'dashed',width:1.5},label:{formatter:'253 kW',color:'#DC2626',fontSize:9,position:'insideEndBottom'}}]} }
+      ]
+    });
+    window.addEventListener('resize', () => c.resize());
+  }
+
+  // Gráfico 3 — Integral (slide 7)
+  function initChartIntegral() {
+    const el = document.getElementById('chart-integral');
+    if (!el || el._ready) return; el._ready = true;
+    const c = echarts.init(el);
+    c.setOption({ ...BASE_OPT,
+      grid: { left:36, right:10, top:8, bottom:22 },
+      yAxis: { ...BASE_OPT.yAxis, max:300, name:'kW', nameTextStyle:{color:'#94A3B8',fontSize:9} },
+      series: [
+        { type:'line', data:POWERS, smooth:true, symbol:'none', color:'#16A34A', lineStyle:{width:2},
+          areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:'rgba(22,163,74,0.22)'},{offset:1,color:'rgba(22,163,74,0.03)'}]}} },
+        { type:'line', data:THEO, smooth:true, symbol:'none', color:'#3B82F6', lineStyle:{type:'dashed',width:1.5} },
+        { type:'bar', data:LOST, color:'rgba(220,38,38,0.5)', barWidth:'95%' }
+      ]
+    });
+    window.addEventListener('resize', () => c.resize());
+  }
+
+  // Inicializa gráficos na entrada do slide
+  const chartFns = { s3: initChartIrrad, s6: initChartClipping, s7: initChartIntegral };
+  const chartObs = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) { const fn = chartFns[e.target.id]; if (fn) setTimeout(fn, 120); } });
+  }, { threshold: 0.4 });
+  ['s3','s6','s7'].forEach(id => { const el = document.getElementById(id); if (el) chartObs.observe(el); });
+</script>
+</body>
+</html>

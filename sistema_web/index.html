@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Análise de Clipping & Cálculo Integral — Usinas Solares</title>
+    
+    <!-- CSS Customizado -->
+    <link rel="stylesheet" href="css/style.css">
+    
+    <!-- FontAwesome (Ícones) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Apache ECharts (Gráficos) -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    
+    <!-- PapaParse (Leitor de CSV) -->
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    
+    <!-- MathJax (Renderizador de equações LaTeX) -->
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+
+    <!-- Overlay de Carregamento -->
+    <div id="loader" class="loader-overlay" style="display: none;">
+        <div class="spinner"></div>
+        <div class="loader-text" id="loader-message">Processando registros...</div>
+    </div>
+
+    <div class="app-container">
+        
+        <!-- ==================== SIDEBAR ==================== -->
+        <aside class="sidebar">
+            <div class="logo-section">
+                <i class="fa-solid fa-sun"></i>
+                <h1>Clipping & Integral</h1>
+            </div>
+            
+            <!-- Sessão 1: Filtros de Data -->
+            <div class="sidebar-section">
+                <h2>Período de Análise</h2>
+                <div class="form-group">
+                    <label for="filter-date-start">Data de Início:</label>
+                    <input type="date" id="filter-date-start" class="form-control" value="2025-01-01" min="2025-01-01" max="2025-03-31">
+                </div>
+                <div class="form-group">
+                    <label for="filter-date-end">Data de Fim:</label>
+                    <input type="date" id="filter-date-end" class="form-control" value="2025-01-31" min="2025-01-01" max="2025-03-31">
+                </div>
+                
+                <div class="form-group">
+                    <label class="checkbox-container">
+                        <input type="checkbox" id="checkbox-filter-inv">
+                        Filtrar por inversor
+                    </label>
+                    <input type="number" id="filter-inv-id" class="form-control" value="1" min="1" max="10" style="margin-top:6px; display:none;">
+                </div>
+                
+                <div class="form-group">
+                    <label class="checkbox-container">
+                        <input type="checkbox" id="checkbox-filter-skid">
+                        Filtrar por Skid
+                    </label>
+                    <select id="filter-skid-id" class="form-control" style="margin-top:6px; display:none;">
+                        <option value="1">Skid 01</option>
+                        <option value="2">Skid 02</option>
+                    </select>
+                </div>
+                
+                <button id="btn-load-data" class="btn-primary" style="margin-top: 10px;">
+                    <i class="fa-solid fa-filter"></i> Aplicar Filtros
+                </button>
+            </div>
+            
+            <!-- Sessão 3: Parâmetros do Lab de Cálculo (Só aparece na Tab 5) -->
+            <div class="sidebar-section" id="sidebar-calc-controls" style="display: none;">
+                <h2>Parâmetros do Laboratório</h2>
+                
+                <div class="slider-group">
+                    <div class="slider-header">
+                        <span>Amostragem Simulada (Δt)</span>
+                        <span id="label-sim-dt" class="slider-val">5 min</span>
+                    </div>
+                    <input type="range" id="sim-dt" class="custom-range" min="5" max="60" step="5" value="5">
+                </div>
+                
+                <div class="form-group">
+                    <label for="sim-method">Aproximação Matemática:</label>
+                    <select id="sim-method" class="form-control">
+                        <option value="riemann_esquerda">Soma de Riemann (Esquerda)</option>
+                        <option value="riemann_direita">Soma de Riemann (Direita)</option>
+                        <option value="trapezio" selected>Regra dos Trapézios</option>
+                        <option value="simpson">Regra de Simpson (1/3)</option>
+                    </select>
+                </div>
+                
+                <label class="checkbox-container">
+                    <input type="checkbox" id="show-fatias" checked>
+                    Mostrar fatias no gráfico
+                </label>
+            </div>
+            
+            <!-- Parâmetros Técnicos Fixo -->
+            <div class="sidebar-section">
+                <h2>Parâmetros Técnicos</h2>
+                <div style="font-size:12px; color:var(--text-secondary); line-height:1.8;">
+                    <p>⚡ <strong>Potência Nominal:</strong> 253 kW</p>
+                    <p>📏 <strong>Limiar Saturação:</strong> 249.2 kW</p>
+                    <p>🕒 <strong>Janela Diária:</strong> 1ª Sat. até 18:30</p>
+                </div>
+            </div>
+        </aside>
+        
+        <!-- ==================== MAIN CONTENT ==================== -->
+        <main class="main-content">
+            
+            <!-- Cabeçalho Principal -->
+            <header class="content-header">
+                <div class="title-area">
+                    <h2 id="header-period-title">Painel Solar de Demonstração</h2>
+                    <p id="header-period-sub">Por favor, carregue os arquivos CSV na barra lateral para iniciar a análise.</p>
+                </div>
+                <div id="data-status-badge" class="data-badge offline">
+                    <i class="fa-solid fa-triangle-exclamation"></i> Sem dados carregados
+                </div>
+            </header>
+            
+            <!-- Navegação por Abas (Tabs) -->
+            <nav class="tabs-navigation">
+                <button class="tab-btn active" onclick="switchTab('tab-total')">
+                    <i class="fa-solid fa-globe"></i> Análise Total
+                </button>
+                <button class="tab-btn" onclick="switchTab('tab-inversor')">
+                    <i class="fa-solid fa-chart-line"></i> Por Inversor
+                </button>
+                <button class="tab-btn" onclick="switchTab('tab-skid')">
+                    <i class="fa-solid fa-diagram-project"></i> Por Skid
+                </button>
+                <button class="tab-btn" onclick="switchTab('tab-rankings')">
+                    <i class="fa-solid fa-trophy"></i> Rankings
+                </button>
+                <button class="tab-btn" onclick="switchTab('tab-calculo')">
+                    <i class="fa-solid fa-calculator"></i> Lab de Cálculo 1
+                </button>
+            </nav>
+            
+            <!-- ==================== CONTEÚDOS DAS ABAS ==================== -->
+            
+            <!-- Estado Inicial: Sem dados -->
+            <div id="welcome-panel" class="welcome-panel">
+                <i class="fa-solid fa-solar-panel"></i>
+                <h3>Pronto para Processar</h3>
+                <p>O sistema processa dinamicamente milhares de pontos de medição em JavaScript puro. Selecione os arquivos <strong>dados_power.csv</strong> e <strong>relacao_skid.csv</strong> na lateral e clique em <strong>Carregar Dados</strong> para renderizar as análises físicas e os gráficos interativos!</p>
+            </div>
+            
+            <div id="dashboard-content" style="display: none; flex-grow: 1;">
+                
+                <!-- ABA 1: Análise Total -->
+                <div id="tab-total" class="tab-content active">
+                    <!-- Cards de Resumo -->
+                    <div class="metrics-grid" id="total-metrics">
+                        <!-- Gerado dinamicamente -->
+                    </div>
+                    
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-chart-area"></i> Geração de Energia e Irradiação ao Longo do Tempo</h3>
+                            <div id="chart-total-energy" class="chart-container large"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-table"></i> Tabela Detalhada de Geração Diária</h3>
+                            <div class="table-responsive">
+                                <table class="custom-table" id="table-total-data">
+                                    <thead>
+                                        <tr>
+                                            <th>Data</th>
+                                            <th>Irradiância Média (W/m²)</th>
+                                            <th>Potência Média (kW)</th>
+                                            <th>E. Gerada (kWh)</th>
+                                            <th>E. Perdida Clipping (kWh)</th>
+                                            <th>% de Perda</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Gerado dinamicamente -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- ABA 2: Análise por Inversor -->
+                <div id="tab-inversor" class="tab-content">
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-chart-bar"></i> Energia Gerada e Perdida por Inversor</h3>
+                            <div id="chart-inverter-energy" class="chart-container large"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-table"></i> Métricas Consolidadas por Inversor no Período</h3>
+                            <div class="table-responsive">
+                                <table class="custom-table" id="table-inverter-data">
+                                    <thead>
+                                        <tr>
+                                            <th>Inversor</th>
+                                            <th>Irradiância Média (W/m²)</th>
+                                            <th>Potência Média (kW)</th>
+                                            <th>E. Gerada (kWh)</th>
+                                            <th>E. Perdida (kWh)</th>
+                                            <th>Régua Calculada (W/m²)</th>
+                                            <th>% de Perda</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Gerado dinamicamente -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- ABA 3: Análise por Skid -->
+                <div id="tab-skid" class="tab-content">
+                    <div class="dashboard-grid two-cols">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-battery-three-quarters"></i> Energia Gerada por Skid</h3>
+                            <div id="chart-skid-generated" class="chart-container"></div>
+                        </div>
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-chart-line-down"></i> Energia Perdida por Skid</h3>
+                            <div id="chart-skid-lost" class="chart-container"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-table"></i> Métricas por Skid</h3>
+                            <div class="table-responsive">
+                                <table class="custom-table" id="table-skid-data">
+                                    <thead>
+                                        <tr>
+                                            <th>Nome do Skid</th>
+                                            <th>E. Gerada (kWh)</th>
+                                            <th>E. Perdida (kWh)</th>
+                                            <th>Irradiância Média (W/m²)</th>
+                                            <th>Régua Média (W/m²)</th>
+                                            <th>% de Perda</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Gerado dinamicamente -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- ABA 4: Rankings e Distribuições -->
+                <div id="tab-rankings" class="tab-content">
+                    <div class="dashboard-grid two-cols">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-ranking-star"></i> Top Inversores com Maior Perda (kW)</h3>
+                            <div id="chart-ranking-bar" class="chart-container"></div>
+                        </div>
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-chart-pie"></i> Distribuição das Perdas Totais (%)</h3>
+                            <div id="chart-ranking-pie" class="chart-container"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- ABA 5: Laboratório de Cálculo 1 -->
+                <div id="tab-calculo" class="tab-content">
+                    
+                    <!-- Seletores Rápido do Lab -->
+                    <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-bottom: 24px;">
+                        <div class="form-group">
+                            <label>📅 Selecionar Dia:</label>
+                            <select id="lab-date-select" class="form-control">
+                                <!-- Gerado dinamicamente -->
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>⚡ Selecionar Inversor:</label>
+                            <select id="lab-inv-select" class="form-control">
+                                <!-- Gerado dinamicamente -->
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>📏 Régua do Inversor:</label>
+                            <div id="lab-regua-val">
+                                920.0 W/m²
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Cartões de Resultados do Lab -->
+                    <div class="metrics-grid" id="lab-metrics-row">
+                        <!-- Gerado dinamicamente -->
+                    </div>
+                    
+                    <!-- Gráfico Principal do Lab de Integração -->
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-bezier-curve"></i> Curva de Potência Diária com Fatias da Integral</h3>
+                            <div id="chart-lab-integral" class="chart-container large"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- Tabela Comparativa de Erros -->
+                    <div class="dashboard-grid">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-list-check"></i> Estudo Comparativo do Erro de Discretização</h3>
+                            <div class="table-responsive">
+                                <table class="custom-table" id="table-lab-errors">
+                                    <thead>
+                                        <tr>
+                                            <th>Método de Integração</th>
+                                            <th>Energia Gerada (kWh)</th>
+                                            <th>Erro E. Gerada vs Ref.</th>
+                                            <th>Energia Perdida (kWh)</th>
+                                            <th>Erro E. Perdida vs Ref.</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Gerado dinamicamente -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            
+                            <div class="info-box" style="margin-top:20px;">
+                                <i class="fa-solid fa-circle-info"></i>
+                                <div>
+                                    <span>Conclusão Acadêmica:</span> Observe como a <strong>Regra de Simpson (1/3)</strong> e a <strong>Regra dos Trapézios</strong> mantêm erros de aproximação extremamente ínfimos mesmo com intervalos grandes ($\Delta t$), provando matematicamente a superioridade da interpolação polinomial linear e quadrática sobre as Somas de Riemann no mundo real!
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Equações em LaTeX -->
+                    <div class="dashboard-grid two-cols">
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-square-root-variable"></i> Fundamentos Geométricos</h3>
+                            
+                            <div class="equation-box">
+                                <h4>1. Definição Clássica de Energia</h4>
+                                <div class="math-display">$$E = \int_{a}^{b} P(t) \, dt$$</div>
+                                <p style="font-size:12px; color:var(--text-secondary);">A energia acumulada representa a área contínua sob a curva de potência temporal.</p>
+                            </div>
+                            
+                            <div class="equation-box">
+                                <h4>2. Soma de Riemann (Retângulos)</h4>
+                                <div class="math-display">$$E \approx \sum_{i=0}^{N-1} P(t_i) \cdot \Delta t$$</div>
+                                <p style="font-size:12px; color:var(--text-secondary);">A área é dividida em retângulos com altura constante a cada $\Delta t$.</p>
+                            </div>
+                        </div>
+                        
+                        <div class="panel-card">
+                            <h3 class="panel-title"><i class="fa-solid fa-chart-line"></i> Interpoladores Avançados</h3>
+                            
+                            <div class="equation-box">
+                                <h4>3. Regra dos Trapézios (Linear)</h4>
+                                <div class="math-display">$$E \approx \frac{\Delta t}{2} \sum_{i=0}^{N-1} (P(t_i) + P(t_{i+1}))$$</div>
+                                <p style="font-size:12px; color:var(--text-secondary);">Aproxima os intervalos conectando pontos consecutivos por retas, criando trapézios.</p>
+                            </div>
+                            
+                            <div class="equation-box">
+                                <h4>4. Regra de Simpson (Parabólica)</h4>
+                                <div class="math-display">$$E \approx \frac{\Delta t}{3} \left[ P(t_0) + 4\sum_{j=1}^{N/2} P(t_{2j-1}) + 2\sum_{j=1}^{N/2-1} P(t_{2j}) + P(t_N) \right]$$</div>
+                                <p style="font-size:12px; color:var(--text-secondary);">Aproxima a curva de dois em dois intervalos conectando pontos por parábolas.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Rodapé -->
+            <footer class="app-footer">
+                <p>Sistema de Análise de Clipping & Cálculo Integral — Stack 2 (HTML/CSS/JS)</p>
+                <p>Desenvolvido para fins educacionais — Instituto Federal do Espírito Santo (IFES)</p>
+            </footer>
+        </main>
+    </div>
+
+    <!-- JavaScript da Aplicação -->
+    <script src="js/app.js"></script>
+</body>
+</html>

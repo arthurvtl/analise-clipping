@@ -67,33 +67,46 @@ Este sistema foi desenvolvido para calcular e visualizar perdas por clipping em 
 
 ## Estrutura do Projeto
 
+O repositório está estruturado de forma modular e limpa, separando o código-fonte, dados fictícios, scripts de utilidades, documentações e o frontend web:
+
 ```
-sistema_analise_clipping/
-├── app.py                                    # Aplicação Streamlit principal
-├── config.py                                  # Configurações e parâmetros técnicos
-├── requirements.txt                          # Dependências Python
-├── README.md                                 # Este arquivo
-├── metodologia_regua_saturacao_clipping.md  # Documentação completa da metodologia
-├── insercao_dados_bd.md                      # Documentação do sistema de inserção no BD
-├── database/
-│   ├── __init__.py
-│   ├── conexao.py                            # Gerenciamento de conexões SQLAlchemy
-│   ├── consultas.py                          # Queries do banco de dados
-│   ├── logicas_insercoes.py                  # Lógicas de preparação de dados para BD
-│   └── insercao_dados_bd.py                  # Queries de UPDATE no banco de dados
-├── calculos/
-│   ├── __init__.py
-│   ├── janela_analise.py                     # Identificação da janela de análise
-│   ├── regua_saturacao.py                    # Cálculo da régua baseado em saturação real
-│   ├── irradiancia_referencia.py             # Interface para cálculo da régua
-│   ├── energia.py                            # Cálculo de energia (método dos trapézios)
-│   └── clipping.py                           # Cálculo de clipping ponto a ponto
-├── visualizacoes/
-│   ├── __init__.py
-│   └── graficos.py                           # Gráficos interativos PyEcharts
-└── core/
-    ├── __init__.py
-    └── processamento.py                      # Módulo de processamento modularizado
+Integral/
+├── dados/                      # Banco de dados fictício em formato CSV
+│   ├── dados_power.csv         # Medições de irradiância e potência solar (135 mil linhas)
+│   └── relacao_skid.csv        # Mapeamento de inversores para Skids
+├── apoio/                      # Documentações detalhadas, cálculos e contexto do projeto
+│   ├── metodologia_regua_saturacao_clipping.md  # Guia físico/matemático da régua de clipping
+│   ├── relacao_clipping_integral.md            # Explicação do vínculo acadêmico com Cálculo 1
+│   └── insercao_dados_bd.md                    # Manual do sistema de gravação em banco relacional
+├── scripts/                    # Scripts utilitários e de geração
+│   ├── gerar_dados_ficticios.py  # Gerador determinístico de dados de geração solar
+│   └── extracao_dados.py       # Extrator CLI de dados processados para JSON
+├── sistema_web/                # Interface Stack 2 (HTML5 / CSS / Vanilla JS / ECharts)
+│   ├── index.html              # Layout do dashboard responsivo com fórmulas MathJax
+│   ├── css/
+│   │   └── style.css           # Estilo visual moderno com efeito glassmorphism e cores HSL
+│   └── js/
+│       └── app.js              # Algoritmos de integração (Riemann, Trapézios, Simpson) e renderizadores
+├── src/                        # Código-fonte Python principal do backend/dashboard
+│   ├── config.py               # Definições técnicas (potências nominais, limiares, logging)
+│   ├── calculos/               # Biblioteca de cálculos de clipping e integrações numéricas
+│   │   ├── integracao.py       # Algoritmos Riemann (Esq/Dir/Méd), Trapézios e Simpson 1/3
+│   │   ├── clipping.py         # Cálculo do clipping físico ponto a ponto
+│   │   ├── regua_saturacao.py  # Algoritmo de identificação de saturação robusto via Mediana
+│   │   ├── janela_analise.py   # Delimitador automático da janela produtiva diária
+│   │   └── energia.py          # Cálculo básico de potência integrada
+│   ├── core/                   # Pipeline central e orquestração do sistema
+│   │   └── processamento.py    # Orquestrador independente de interface
+│   ├── database/               # Camada de comunicação com o banco de dados
+│   │   ├── conexao.py          # Gerenciamento de conexões via SQLAlchemy
+│   │   ├── consultas.py        # Queries de seleção de dados de telemetria
+│   │   └── insercao_dados_bd.py # Sistema automático de escrita em lote
+│   └── visualizacoes/          # Biblioteca de visualização gráfica
+│       └── graficos.py         # Renderizadores de gráficos usando PyEcharts
+├── app.py                      # Dashboard principal (Streamlit conectado ao Banco)
+├── app_demo.py                 # Dashboard offline (Streamlit lendo CSVs locais)
+├── requirements.txt            # Dependências Python do ecossistema
+└── README.md                   # Este arquivo de documentação guia
 ```
 
 ---
@@ -441,7 +454,7 @@ Para entender a metodologia em profundidade, incluindo:
 - Exemplos numéricos detalhados
 - Validações e verificações
 
-Consulte: **[metodologia_regua_saturacao_clipping.md](metodologia_regua_saturacao_clipping.md)**
+Consulte: **[metodologia_regua_saturacao_clipping.md](apoio/metodologia_regua_saturacao_clipping.md)**
 
 ---
 
@@ -490,7 +503,7 @@ UNIQUE (power_station_id, equipment_id, date_time);
 
 ### Documentação Completa
 
-Para detalhes técnicos completos sobre o sistema de inserção, consulte: **[insercao_dados_bd.md](insercao_dados_bd.md)**
+Para detalhes técnicos completos sobre o sistema de inserção, consulte: **[insercao_dados_bd.md](apoio/insercao_dados_bd.md)**
 
 ---
 

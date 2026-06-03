@@ -1,0 +1,11 @@
+equipment_id,equipment_name,inversor_numero,skid_id,skid_name
+1,Inversor 01,1,1,Skid 01
+2,Inversor 02,2,1,Skid 01
+3,Inversor 03,3,1,Skid 01
+4,Inversor 04,4,1,Skid 01
+5,Inversor 05,5,1,Skid 01
+6,Inversor 06,6,2,Skid 02
+7,Inversor 07,7,2,Skid 02
+8,Inversor 08,8,2,Skid 02
+9,Inversor 09,9,2,Skid 02
+10,Inversor 10,10,2,Skid 02
