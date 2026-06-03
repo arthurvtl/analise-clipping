@@ -526,11 +526,12 @@ def tab_visualizacao_integral(dados_janela, parametros_regua, relacao_skid, dado
     st.subheader("📖 Material de Apoio Acadêmico")
     st.markdown(
         """
-        Para ajudar você a estudar e organizar seus slides, criei um guia completo em Markdown detalhando toda a física, 
-        geometria e as equações matemáticas do Clipping Solar. 
+        Para ajudar você a estudar, estruturar sua apresentação e organizar seus slides, foram disponibilizados guias detalhados:
         
-        Você pode acessá-lo diretamente no diretório do projeto:
-        👉 **[relacao_clipping_integral.md](file:///Users/arthurvtl/IFES/CALC%201/Integral/apoio/relacao_clipping_integral.md)**
+        * 📘 **[Do Sol ao Clipping](file:///Users/arthurvtl/IFES/CALC%201/Integral/apoio/do_sol_ao_clipping.md)**: Explicação intuitiva das variáveis, da física do sol ao clipping e do cálculo da régua (G_ref).
+        * 📊 **[Métodos de Integração Numérica](file:///Users/arthurvtl/IFES/CALC%201/Integral/apoio/metodos_integracao_numerica.md)**: Fundamentação matemática das Somas de Riemann, Regra dos Trapézios e Regra de Simpson aplicada aos dados reais do projeto.
+        * 📝 **[Roteiro da Apresentação](file:///Users/arthurvtl/IFES/CALC%201/Integral/apoio/roteiro_apresentacao.md)**: Um guia passo a passo estruturado para a sua apresentação oral de 18-22 minutos no IFES.
+        * 📐 **[Relação Clipping & Integral](file:///Users/arthurvtl/IFES/CALC%201/Integral/apoio/relacao_clipping_integral.md)**: O vínculo teórico direto entre o clipping e a Integral Definida (Cálculo 1).
         """
     )
 

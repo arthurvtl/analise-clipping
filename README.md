@@ -75,8 +75,11 @@ Integral/
 │   ├── dados_power.csv         # Medições de irradiância e potência solar (135 mil linhas)
 │   └── relacao_skid.csv        # Mapeamento de inversores para Skids
 ├── apoio/                      # Documentações detalhadas, cálculos e contexto do projeto
-│   ├── metodologia_regua_saturacao_clipping.md  # Guia físico/matemático da régua de clipping
+│   ├── do_sol_ao_clipping.md                   # Explicação das variáveis físicas e o fenômeno de saturação
+│   ├── metodos_integracao_numerica.md          # Teoria e prática das integrações por Riemann, Trapézio e Simpson
+│   ├── roteiro_apresentacao.md                 # Roteiro passo a passo sugerido para a apresentação acadêmica
 │   ├── relacao_clipping_integral.md            # Explicação do vínculo acadêmico com Cálculo 1
+│   ├── metodologia_regua_saturacao_clipping.md  # Guia físico/matemático da régua de clipping
 │   └── insercao_dados_bd.md                    # Manual do sistema de gravação em banco relacional
 ├── scripts/                    # Scripts utilitários e de geração
 │   ├── gerar_dados_ficticios.py  # Gerador determinístico de dados de geração solar
